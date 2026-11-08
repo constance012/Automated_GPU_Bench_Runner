@@ -3,3 +3,4 @@
 *.sln text eol=crlf
 *.csproj text eol=crlf
 *.png binary
+.githooks/* text eol=lf

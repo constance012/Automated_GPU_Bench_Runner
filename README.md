@@ -47,6 +47,12 @@ tests/
 
 Requires Windows and the .NET 8 runtime; any .NET SDK 8.0 or newer builds it.
 
+After cloning, enable the repo's git hooks once (the pre-push hook keeps `develop` PR-only):
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ```bash
 dotnet build GpuBenchRunner.sln
 ```

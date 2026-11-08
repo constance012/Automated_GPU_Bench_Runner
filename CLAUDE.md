@@ -13,9 +13,14 @@ Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog
 
 ## Git workflow
 
-`develop` is the default branch and is protected by a ruleset: no direct pushes, no force pushes, no deletion,
-and changes land only through pull requests (0 approvals required — single maintainer). Never commit to `develop`
-directly; branch off it for every change.
+`develop` is the default branch. Changes land only through pull requests (0 approvals required — single
+maintainer); never commit to `develop` directly, branch off it for every change.
+
+GitHub rulesets and branch protection are unavailable for this private repo on the free plan, so protection is
+local: `.githooks/pre-push` refuses any push, force push or deletion targeting `develop`. It needs
+`git config core.hooksPath .githooks` once per clone. Do not bypass it (`--no-verify`, `ALLOW_PROTECTED_PUSH=1`)
+unless the user explicitly asks. If the account moves to GitHub Pro, replace it with a ruleset: restrict
+creations, restrict deletions, require a pull request (0 approvals), block force pushes.
 
 | What | Format | Example |
 |------|--------|---------|
@@ -28,10 +33,15 @@ Types: `feat` `fix` `docs` `test` `refactor` `chore` `build` `ci` `perf`. In PR 
 except acronyms (OCCT, GPU) may stay uppercase. Commit scopes name the area touched, e.g. `naming`, `capture`,
 `config`, `app`, `upload`, `tests`, `readme`, `claude`.
 
+Every PR is assigned to `constance012` and gets the one label matching its type: `feature` `fix` `docs` `test`
+`refactor` `chore` `build` `ci` `perf` (`duplicate` / `invalid` / `wontfix` only for PRs closed without merging).
+PRs are squash-merged with a `type(scope): message (#N)` subject, and the branch is deleted.
+
 ```bash
 git switch develop && git pull
 git switch -c feat/implement-gpuz-step
-gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --fill
+gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --assignee constance012 --label feature --fill
+gh pr merge <N> --squash --delete-branch --subject "feat(steps): implement GPU-Z step (#<N>)"
 ```
 
 ## Commands
