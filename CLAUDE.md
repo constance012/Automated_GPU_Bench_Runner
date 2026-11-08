@@ -33,10 +33,15 @@ Types: `feat` `fix` `docs` `test` `refactor` `chore` `build` `ci` `perf`. In PR 
 except acronyms (OCCT, GPU) may stay uppercase. Commit scopes name the area touched, e.g. `naming`, `capture`,
 `config`, `app`, `upload`, `tests`, `readme`, `claude`.
 
+Every PR is assigned to `constance012` and gets the one label matching its type: `feature` `fix` `docs` `test`
+`refactor` `chore` `build` `ci` `perf` (`duplicate` / `invalid` / `wontfix` only for PRs closed without merging).
+PRs are squash-merged with a `type(scope): message (#N)` subject, and the branch is deleted.
+
 ```bash
 git switch develop && git pull
 git switch -c feat/implement-gpuz-step
-gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --fill
+gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --assignee constance012 --label feature --fill
+gh pr merge <N> --squash --delete-branch --subject "feat(steps): implement GPU-Z step (#<N>)"
 ```
 
 ## Commands
