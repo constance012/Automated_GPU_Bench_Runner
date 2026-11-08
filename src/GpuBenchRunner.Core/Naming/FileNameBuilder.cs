@@ -1,0 +1,115 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace GpuBenchRunner.Core.Naming;
+
+/// <summary>
+/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_FurMark_10_Mins</c>
+/// into a safe file name such as <c>Galax_GTX_750_Slim_FurMark_10_Mins.png</c>.
+/// </summary>
+/// <remarks>
+/// Rules:
+/// <list type="bullet">
+/// <item>Tokens <c>{brand}</c>, <c>{model}</c>, <c>{variant}</c>, <c>{suffix}</c> (case-insensitive) are replaced
+/// with the card's values. Any other token is an error.</item>
+/// <item>The result is split into words. Letters, digits, '.' and '+' belong to a word; every other character
+/// (space, '_', '-', '/', parentheses, ...) separates words.</item>
+/// <item>Empty words are dropped, so a blank token leaves no stray '_'. Leading/trailing dots are trimmed.</item>
+/// <item>Words are cased per <see cref="CaseStyle"/> and joined with '_'.</item>
+/// </list>
+/// </remarks>
+public static partial class FileNameBuilder
+{
+    public const string Extension = ".png";
+
+    public static IReadOnlyList<string> KnownTokens { get; } = ["brand", "model", "variant", "suffix"];
+
+    [GeneratedRegex(@"\{([^{}]*)\}")]
+    private static partial Regex TokenRegex();
+
+    /// <summary>Throws <see cref="FileNameTemplateException"/> if the template is unusable.</summary>
+    public static void Validate(string? template)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+            throw new FileNameTemplateException("Filename template is empty.");
+
+        foreach (Match m in TokenRegex().Matches(template))
+        {
+            var name = m.Groups[1].Value.Trim();
+            if (!KnownTokens.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new FileNameTemplateException(
+                    $"Unknown token '{m.Value}' in template '{template}'. Known tokens: {string.Join(", ", KnownTokens.Select(t => "{" + t + "}"))}.");
+            }
+        }
+
+        var leftover = TokenRegex().Replace(template, string.Empty);
+        if (leftover.Contains('{') || leftover.Contains('}'))
+            throw new FileNameTemplateException($"Unbalanced brace in template '{template}'.");
+    }
+
+    /// <summary>Builds the file name without extension.</summary>
+    public static string BuildBaseName(string template, CardInfo card, CaseStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        Validate(template);
+
+        var filled = TokenRegex().Replace(template, m => m.Groups[1].Value.Trim().ToLowerInvariant() switch
+        {
+            "brand" => card.Brand ?? string.Empty,
+            "model" => card.Model ?? string.Empty,
+            "variant" => card.Variant ?? string.Empty,
+            "suffix" => card.Suffix ?? string.Empty,
+            _ => string.Empty, // unreachable: Validate rejects unknown tokens
+        });
+
+        var words = SplitWords(filled);
+        if (words.Count == 0)
+            throw new FileNameTemplateException($"Template '{template}' produced an empty file name for {card}.");
+
+        return string.Join('_', words.Select(w => ApplyCase(w, style)));
+    }
+
+    /// <summary>Builds the file name including the <c>.png</c> extension.</summary>
+    public static string BuildFileName(string template, CardInfo card, CaseStyle style) =>
+        BuildBaseName(template, card, style) + Extension;
+
+    /// <summary>Builds the full output path inside <paramref name="folder"/>.</summary>
+    public static string BuildPath(string folder, string template, CardInfo card, CaseStyle style)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+            throw new ArgumentException("Output folder is empty.", nameof(folder));
+        return Path.Combine(folder, BuildFileName(template, card, style));
+    }
+
+    internal static List<string> SplitWords(string text)
+    {
+        var words = new List<string>();
+        var current = new StringBuilder();
+
+        void Flush()
+        {
+            var word = current.ToString().Trim('.');
+            if (word.Length > 0)
+                words.Add(word);
+            current.Clear();
+        }
+
+        foreach (var c in text)
+        {
+            if (char.IsLetterOrDigit(c) || c is '.' or '+')
+                current.Append(c);
+            else
+                Flush();
+        }
+        Flush();
+        return words;
+    }
+
+    internal static string ApplyCase(string word, CaseStyle style) => style switch
+    {
+        CaseStyle.LowerSnake => word.ToLowerInvariant(),
+        CaseStyle.TitleCase => char.ToUpperInvariant(word[0]) + word[1..],
+        _ => throw new ArgumentOutOfRangeException(nameof(style), style, null),
+    };
+}

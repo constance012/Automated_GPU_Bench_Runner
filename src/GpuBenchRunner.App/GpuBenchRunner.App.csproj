@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RootNamespace>GpuBenchRunner.App</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GpuBenchRunner.Core\GpuBenchRunner.Core.csproj" />
+    <ProjectReference Include="..\GpuBenchRunner.Upload\GpuBenchRunner.Upload.csproj" />
+  </ItemGroup>
+
+  <!-- Ship the config next to the exe. config.local.json is gitignored and only copied when present. -->
+  <ItemGroup>
+    <None Include="..\..\config\config.example.json" Link="config\config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\config\config.local.json" Link="config\config.local.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\config\config.local.json')" />
+  </ItemGroup>
+
+</Project>

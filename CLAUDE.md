@@ -1,0 +1,86 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+GpuBenchRunner: a Windows-only C# .NET 8 WinForms tool for a GPU refurbishing bench. It runs GPU-Z, FurMark 2,
+OCCT (VRAM) and Unigine Heaven one after another, screenshots each result window to PNG with a per-step filename
+template, and uploads the PNGs to TeraBox. Requirements, open questions and the milestone plan live in the spec doc
+linked from README.md (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
+
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel → M2 OCCT + Heaven → M3 TeraBox.
+
+## Commands
+
+The default git branch is `develop`. The machine may only have SDK 9; projects target `net8.0`/`net8.0-windows`,
+so `dotnet new <template> -f net8.0` fails — write csproj files by hand instead.
+
+```bash
+dotnet build GpuBenchRunner.sln
+dotnet test GpuBenchRunner.sln
+dotnet test tests/GpuBenchRunner.Core.Tests --filter "FullyQualifiedName~FileNameBuilderTests"
+dotnet test tests/GpuBenchRunner.Core.Tests --filter "FullyQualifiedName~FileNameBuilderTests.Empty_suffix_leaves_no_trailing_separator"
+dotnet run --project src/GpuBenchRunner.App
+```
+
+`Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
+warning breaks the build.
+
+## Architecture
+
+- **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
+  window capture, and the step contract. Steps for each benchmark will live here under `Steps/`.
+- **GpuBenchRunner.App** (WinForms) owns the job, the cancellation token and the UI. `ApplicationHighDpiMode=PerMonitorV2`
+  in its csproj is what makes captures use physical pixels — don't remove it.
+- **GpuBenchRunner.Upload** (`net8.0`) only exposes `IUploader`; the TeraBox Playwright implementation comes in M3.
+  Keep TeraBox details behind this interface so the upload method can be swapped.
+- **tests/GpuBenchRunner.Core.Tests** (xUnit).
+
+### Step lifecycle
+
+Every benchmark implements `IBenchmarkStep`: `Launch → WaitReady → Start → WaitDone → Capture → Close`. The runner
+must always call `CloseAsync`, including after failure or cancel. Steps register child processes with
+`StepContext.TrackProcess` so Cancel and the temperature watchdog can call `KillTrackedProcesses()` (kills whole
+process trees). `StepContext.OutputPath` is computed from the step's config and the card, so steps never build
+file names themselves.
+
+### Naming
+
+`FileNameBuilder` fills `{brand} {model} {variant} {suffix}` (case-insensitive) from `CardInfo`, then splits into
+words on anything that is not a letter, digit, `.` or `+`, drops empty words, applies `CaseStyle`, and joins with
+`_`. `TitleCase` only uppercases the first letter and keeps the rest as typed (so `GTX`, `FurMark` survive). The
+suffix is "optional" purely by whether a step's template includes `{suffix}` (GPU-Z does, others don't) — there is
+no separate flag. Unknown tokens or unbalanced braces throw `FileNameTemplateException`; `AppConfig.Validate()`
+surfaces these before a run.
+
+### Config
+
+`config/config.example.json` is committed; `config/config.local.json` is gitignored and wins when present
+(`ConfigLoader.ResolvePath`). Both are copied next to the exe under `config/` by the App csproj, and the example
+is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
+four spec filenames — update those tests when changing the example. JSON is camelCase with string enums, and
+comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
+(`gpuz`, `furmark`, `occt`, `heaven`).
+
+### Capture
+
+`WindowFinder` enumerates visible top-level windows and matches titles via `WindowTitleMatcher`
+(`Contains`/`Equals`/`Regex`, case-insensitive). `WindowCapture` restores the window, forces it to the foreground
+(`SetForegroundWindow`, falling back to `AttachThreadInput`), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
+resize border), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must run
+windowed and unobscured. Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
+
+## Benchmark specifics (from the spec)
+
+- GPU-Z: `-dump file.xml` pre-fills name/vendor/VRAM; capture window `TechPowerUp GPU-Z`.
+- FurMark 2: `furmark.exe --demo furmark-gl --width 1280 --height 720` — no `--max-time`, no benchmark preset; our own
+  10-min timer, then capture and kill.
+- OCCT: no CLI without an Enterprise license → FlaUI GUI automation with window-relative coordinate fallback.
+- Heaven: launch `Heaven.exe` directly with the launcher's args (windowed), send F9, detect completion by timer + pixel check.
+
+## Never commit
+
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, TeraBox cookies/tokens/Playwright
+profiles (`.playwright-profile/`). `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
+fixtures must go under `tests/**/Fixtures/` to be un-ignored.

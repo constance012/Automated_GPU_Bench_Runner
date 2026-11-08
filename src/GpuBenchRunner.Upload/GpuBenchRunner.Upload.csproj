@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>GpuBenchRunner.Upload</RootNamespace>
+  </PropertyGroup>
+
+  <!-- Microsoft.Playwright is added in milestone M3 (TeraBox uploader). -->
+
+</Project>

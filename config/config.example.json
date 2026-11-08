@@ -1,0 +1,74 @@
+{
+  "steps": [
+    {
+      "id": "gpuz",
+      "displayName": "GPU-Z",
+      "enabled": true,
+      "exePath": "C:\\GpuBench\\Tools\\GPU-Z\\GPU-Z.exe",
+      "args": "",
+      "durationSeconds": 0,
+      "windowTitle": "TechPowerUp GPU-Z",
+      "windowMatch": "Contains",
+      "windowTimeoutSeconds": 60,
+      "localFolder": "D:\\GpuBench\\GPU-Z",
+      "cloudFolder": "/GPU Bench/GPU-Z",
+      "fileNameTemplate": "gpu_z_{brand}_{model}_{variant}_{suffix}",
+      "caseStyle": "LowerSnake"
+    },
+    {
+      "id": "furmark",
+      "displayName": "FurMark 2",
+      "enabled": true,
+      "exePath": "C:\\GpuBench\\Tools\\FurMark2\\furmark.exe",
+      "args": "--demo furmark-gl --width 1280 --height 720",
+      "durationSeconds": 600,
+      "windowTitle": "FurMark",
+      "windowMatch": "Contains",
+      "windowTimeoutSeconds": 60,
+      "localFolder": "D:\\GpuBench\\FurMark",
+      "cloudFolder": "/GPU Bench/FurMark",
+      "fileNameTemplate": "{brand}_{model}_{variant}_FurMark_10_Mins",
+      "caseStyle": "TitleCase"
+    },
+    {
+      "id": "occt",
+      "displayName": "OCCT VRAM",
+      "enabled": true,
+      "exePath": "C:\\GpuBench\\Tools\\OCCT\\OCCT.exe",
+      "args": "",
+      "durationSeconds": 600,
+      "windowTitle": "OCCT",
+      "windowMatch": "Contains",
+      "windowTimeoutSeconds": 120,
+      "localFolder": "D:\\GpuBench\\OCCT",
+      "cloudFolder": "/GPU Bench/OCCT",
+      "fileNameTemplate": "{brand}_{model}_{variant}_OCCT_Vram_Test",
+      "caseStyle": "TitleCase"
+    },
+    {
+      "id": "heaven",
+      "displayName": "Unigine Heaven",
+      "enabled": true,
+      "exePath": "C:\\GpuBench\\Tools\\Heaven\\bin\\Heaven.exe",
+      "args": "",
+      "durationSeconds": 0,
+      "windowTitle": "Heaven",
+      "windowMatch": "Contains",
+      "windowTimeoutSeconds": 120,
+      "localFolder": "D:\\GpuBench\\Heaven",
+      "cloudFolder": "/GPU Bench/Heaven",
+      "fileNameTemplate": "{brand}_{model}_{variant}_Stock_Performance",
+      "caseStyle": "TitleCase"
+    }
+  ],
+  "watchdog": {
+    "enabled": true,
+    "maxTemperatureC": 90,
+    "pollSeconds": 2
+  },
+  "upload": {
+    "provider": "TeraBoxPlaywright",
+    "profileDir": ".playwright-profile",
+    "baseUrl": "https://www.terabox.com"
+  }
+}
