@@ -13,9 +13,14 @@ Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog
 
 ## Git workflow
 
-`develop` is the default branch and is protected by a ruleset: no direct pushes, no force pushes, no deletion,
-and changes land only through pull requests (0 approvals required — single maintainer). Never commit to `develop`
-directly; branch off it for every change.
+`develop` is the default branch. Changes land only through pull requests (0 approvals required — single
+maintainer); never commit to `develop` directly, branch off it for every change.
+
+GitHub rulesets and branch protection are unavailable for this private repo on the free plan, so protection is
+local: `.githooks/pre-push` refuses any push, force push or deletion targeting `develop`. It needs
+`git config core.hooksPath .githooks` once per clone. Do not bypass it (`--no-verify`, `ALLOW_PROTECTED_PUSH=1`)
+unless the user explicitly asks. If the account moves to GitHub Pro, replace it with a ruleset: restrict
+creations, restrict deletions, require a pull request (0 approvals), block force pushes.
 
 | What | Format | Example |
 |------|--------|---------|

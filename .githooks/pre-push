@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# Local stand-in for a GitHub ruleset (unavailable for private repos on the free plan).
+# Refuses any push that targets the protected branch: direct pushes, force pushes and deletion.
+# Changes reach develop only by merging a pull request on GitHub.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Emergency override:      ALLOW_PROTECTED_PUSH=1 git push ...
+
+protected="refs/heads/develop"
+zero="0000000000000000000000000000000000000000"
+
+if [ "${ALLOW_PROTECTED_PUSH:-}" = "1" ]; then
+    exit 0
+fi
+
+blocked=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$remote_ref" = "$protected" ] || continue
+
+    if [ "$local_sha" = "$zero" ]; then
+        action="delete"
+    elif [ "$remote_sha" = "$zero" ]; then
+        action="create"
+    else
+        action="push to"
+    fi
+
+    echo "pre-push: refusing to $action '${protected#refs/heads/}' on '$1'." >&2
+    blocked=1
+done
+
+if [ "$blocked" -ne 0 ]; then
+    cat >&2 <<'EOF'
+pre-push: develop only changes through pull requests.
+  git switch -c type/what-are-we-addressing
+  git push -u origin HEAD
+  gh pr create --base develop --title "TYPE-what-are-we-addressing"
+EOF
+    exit 1
+fi
+
+exit 0
