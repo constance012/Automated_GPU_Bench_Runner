@@ -11,9 +11,32 @@ linked from README.md (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check
 
 Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel → M2 OCCT + Heaven → M3 TeraBox.
 
+## Git workflow
+
+`develop` is the default branch and is protected by a ruleset: no direct pushes, no force pushes, no deletion,
+and changes land only through pull requests (0 approvals required — single maintainer). Never commit to `develop`
+directly; branch off it for every change.
+
+| What | Format | Example |
+|------|--------|---------|
+| Branch | `type/what-are-we-addressing` | `feat/implement-core-logic-to-interact-with-OCCT` |
+| Commit subject | `type(scope): message` | `feat(capture): add DWM frame bounds fallback` |
+| PR title (base `develop`) | `TYPE-what-are-we-addressing` | `FEATURE-implement-OCCT-interaction-core-logic` |
+
+Types: `feat` `fix` `docs` `test` `refactor` `chore` `build` `ci` `perf`. In PR titles they are spelled
+`FEATURE` `FIX` `DOCS` `TEST` `REFACTOR` `CHORE` `BUILD` `CI` `PERF`. Words are hyphen-separated and lowercase,
+except acronyms (OCCT, GPU) may stay uppercase. Commit scopes name the area touched, e.g. `naming`, `capture`,
+`config`, `app`, `upload`, `tests`, `readme`, `claude`.
+
+```bash
+git switch develop && git pull
+git switch -c feat/implement-gpuz-step
+gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --fill
+```
+
 ## Commands
 
-The default git branch is `develop`. The machine may only have SDK 9; projects target `net8.0`/`net8.0-windows`,
+The machine may only have SDK 9; projects target `net8.0`/`net8.0-windows`,
 so `dotnet new <template> -f net8.0` fails — write csproj files by hand instead.
 
 ```bash
