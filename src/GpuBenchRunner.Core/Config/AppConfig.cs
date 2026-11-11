@@ -51,6 +51,18 @@ public sealed class AppConfig
             {
                 errors.Add($"{label}: {ex.Message}");
             }
+
+            if (!string.IsNullOrWhiteSpace(step.SubfolderTemplate))
+            {
+                try
+                {
+                    FileNameBuilder.Validate(step.SubfolderTemplate);
+                }
+                catch (FileNameTemplateException ex)
+                {
+                    errors.Add($"{label}: subfolderTemplate: {ex.Message}");
+                }
+            }
         }
 
         if (Watchdog.Enabled && Watchdog.MaxTemperatureC <= 0)

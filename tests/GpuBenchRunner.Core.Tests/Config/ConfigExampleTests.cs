@@ -1,3 +1,4 @@
+using GpuBenchRunner.Core.Capture;
 using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.Naming;
 
@@ -23,16 +24,35 @@ public class ConfigExampleTests
         Assert.Equal(["gpuz", "furmark", "occt", "heaven"], ids);
     }
 
+    // GPU-Z files go in a brand subfolder, the others in a model subfolder; every name keeps the suffix.
     [Theory]
-    [InlineData("gpuz", "gpu_z_galax_gtx_750_slim_oc.png")]
-    [InlineData("furmark", "Galax_GTX_750_Slim_FurMark_10_Mins.png")]
-    [InlineData("occt", "Galax_GTX_750_Slim_OCCT_Vram_Test.png")]
-    [InlineData("heaven", "Galax_GTX_750_Slim_Stock_Performance.png")]
-    public void Example_config_produces_the_spec_file_names(string stepId, string expected)
+    [InlineData("gpuz", @"D:\GpuBench\GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png")]
+    [InlineData("furmark", @"D:\GpuBench\FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png")]
+    [InlineData("occt", @"D:\GpuBench\OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png")]
+    [InlineData("heaven", @"D:\GpuBench\Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png")]
+    public void Example_config_produces_the_spec_paths(string stepId, string expected)
     {
         var step = LoadExample().GetStep(stepId)!;
-        var path = step.BuildOutputPath(new CardInfo("Galax", "GTX 750", "Slim", "OC"));
-        Assert.Equal(expected, Path.GetFileName(path));
+        Assert.Equal(expected, step.BuildOutputPath(new CardInfo("Galax", "GTX 750", "Slim", "OC")));
+    }
+
+    [Fact]
+    public void Example_FurMark_title_matches_any_FurMark_2_version()
+    {
+        var step = LoadExample().GetStep("furmark")!;
+        Assert.True(WindowTitleMatcher.IsMatch("Geeks3D FurMark 2.3.0.0 - [OpenGL]", step.WindowTitle, step.WindowMatch));
+        Assert.True(WindowTitleMatcher.IsMatch("Geeks3D FurMark 2.10.12.5 - x", step.WindowTitle, step.WindowMatch));
+        Assert.False(WindowTitleMatcher.IsMatch("FurMark 2", step.WindowTitle, step.WindowMatch));
+    }
+
+    [Fact]
+    public void Unknown_token_in_subfolder_template_is_reported()
+    {
+        var config = ConfigLoader.Parse("""
+            { "steps": [ { "id": "x", "exePath": "x.exe", "windowTitle": "X", "localFolder": "C:\\out",
+                           "subfolderTemplate": "{colour}", "fileNameTemplate": "{brand}" } ] }
+            """);
+        Assert.Contains(config.Validate(), e => e.Contains("subfolderTemplate") && e.Contains("{colour}"));
     }
 
     [Fact]

@@ -9,9 +9,9 @@ public class FileNameBuilderTests
     // The four example names from the spec, one card, four templates.
     [Theory]
     [InlineData("gpu_z_{brand}_{model}_{variant}_{suffix}", CaseStyle.LowerSnake, "gpu_z_galax_gtx_750_slim_oc.png")]
-    [InlineData("{brand}_{model}_{variant}_FurMark_10_Mins", CaseStyle.AsTyped, "Galax_GTX_750_Slim_FurMark_10_Mins.png")]
-    [InlineData("{brand}_{model}_{variant}_OCCT_Vram_Test", CaseStyle.AsTyped, "Galax_GTX_750_Slim_OCCT_Vram_Test.png")]
-    [InlineData("{brand}_{model}_{variant}_Stock_Performance", CaseStyle.AsTyped, "Galax_GTX_750_Slim_Stock_Performance.png")]
+    [InlineData("{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins", CaseStyle.AsTyped, "Galax_GTX_750_Slim_OC_FurMark_10_Mins.png")]
+    [InlineData("{brand}_{model}_{variant}_{suffix}_OCCT_Vram_Test", CaseStyle.AsTyped, "Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png")]
+    [InlineData("{brand}_{model}_{variant}_{suffix}_Stock_Performance", CaseStyle.AsTyped, "Galax_GTX_750_Slim_OC_Stock_Performance.png")]
     public void Spec_examples_are_reproduced(string template, CaseStyle style, string expected)
     {
         Assert.Equal(expected, FileNameBuilder.BuildFileName(template, Galax, style));
@@ -123,6 +123,31 @@ public class FileNameBuilderTests
     {
         var path = FileNameBuilder.BuildPath(@"D:\GpuBench\FurMark", "{brand}_{model}_{variant}_FurMark_10_Mins", Galax, CaseStyle.AsTyped);
         Assert.Equal(@"D:\GpuBench\FurMark\Galax_GTX_750_Slim_FurMark_10_Mins.png", path);
+    }
+
+    [Theory]
+    [InlineData("{model}", "GTX 750")]
+    [InlineData("{brand}", "Galax")]
+    [InlineData("{brand} {model}", "Galax GTX 750")]
+    public void BuildFolderName_keeps_spaces_and_case(string template, string expected)
+    {
+        Assert.Equal(expected, FileNameBuilder.BuildFolderName(template, Galax));
+    }
+
+    [Theory]
+    [InlineData("  RTX   3060  Ti ", "RTX 3060 Ti")]
+    [InlineData("RTX 3060/Ti:LHR?", "RTX 3060 Ti LHR")]
+    [InlineData("RX 580...", "RX 580")]
+    public void BuildFolderName_drops_invalid_characters_and_extra_spaces(string model, string expected)
+    {
+        Assert.Equal(expected, FileNameBuilder.BuildFolderName("{model}", new CardInfo("Asus", model)));
+    }
+
+    [Fact]
+    public void BuildFolderName_rejects_an_empty_result()
+    {
+        Assert.Throws<FileNameTemplateException>(
+            () => FileNameBuilder.BuildFolderName("{model}", new CardInfo("Asus", " / ")));
     }
 
     [Fact]
