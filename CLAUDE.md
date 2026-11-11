@@ -6,10 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GpuBenchRunner: a Windows-only C# .NET 8 WinForms tool for a GPU refurbishing bench. It runs GPU-Z, FurMark 2,
 OCCT (VRAM) and Unigine Heaven one after another, screenshots each result window to PNG with a per-step filename
-template, and uploads the PNGs to TeraBox. Requirements, open questions and the milestone plan live in the spec doc
-linked from README.md (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
+template into a brand or model subfolder; the TeraBox desktop client's folder backup uploads them. Requirements,
+decisions and the milestone plan live in the spec doc linked from README.md
+(https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel → M2 OCCT + Heaven → M3 TeraBox.
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel → M2 OCCT + Heaven → M3 start the TeraBox client.
 
 ## Git workflow
 
@@ -70,8 +71,8 @@ warning breaks the build.
   window capture, and the step contract. Steps for each benchmark will live here under `Steps/`.
 - **GpuBenchRunner.App** (WinForms) owns the job, the cancellation token and the UI. `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
-- **GpuBenchRunner.Upload** (`net8.0`) only exposes `IUploader`; the TeraBox Playwright implementation comes in M3.
-  Keep TeraBox details behind this interface so the upload method can be swapped.
+- **GpuBenchRunner.Upload** (`net8.0`) only exposes `IUploader`, unused for now: the TeraBox desktop client's folder
+  backup does the upload and the app just starts the client (`teraBox.clientExePath`). No Playwright/web upload.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -86,17 +87,18 @@ file names themselves.
 
 `FileNameBuilder` fills `{brand} {model} {variant} {suffix}` (case-insensitive) from `CardInfo`, then splits into
 words on anything that is not a letter, digit, `.` or `+`, drops empty words, applies `CaseStyle`, and joins with
-`_`. `TitleCase` only uppercases the first letter and keeps the rest as typed (so `GTX`, `FurMark` survive). The
-suffix is "optional" purely by whether a step's template includes `{suffix}` (GPU-Z does, others don't) — there is
-no separate flag. Unknown tokens or unbalanced braces throw `FileNameTemplateException`; `AppConfig.Validate()`
-surfaces these before a run.
+`_`. `AsTyped` keeps every word exactly as typed (the operator types `GTX`, `OC` in the case they want; no word
+list); `LowerSnake` (GPU-Z only) lowercases everything. Every step's template includes `{suffix}`; a blank suffix
+just drops out. `BuildFolderName` builds the `subfolderTemplate` folder (`{brand}` for GPU-Z, `{model}` for the
+rest) keeping spaces and case (`GTX 750`). Unknown tokens or unbalanced braces throw `FileNameTemplateException`;
+`AppConfig.Validate()` surfaces these before a run.
 
 ### Config
 
 `config/config.example.json` is committed; `config/config.local.json` is gitignored and wins when present
 (`ConfigLoader.ResolvePath`). Both are copied next to the exe under `config/` by the App csproj, and the example
 is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
-four spec filenames — update those tests when changing the example. JSON is camelCase with string enums, and
+four spec output paths — update those tests when changing the example. JSON is camelCase with string enums, and
 comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
 (`gpuz`, `furmark`, `occt`, `heaven`).
 
@@ -106,15 +108,24 @@ comments/trailing commas are allowed. `steps` is an ordered list (order = run or
 (`Contains`/`Equals`/`Regex`, case-insensitive). `WindowCapture` restores the window, forces it to the foreground
 (`SetForegroundWindow`, falling back to `AttachThreadInput`), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
 resize border), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must run
-windowed and unobscured. Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
+windowed and unobscured. An existing file is deleted before saving so the extension is always lowercase `.png`
+(Windows keeps the old name's case on overwrite). Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
 
 ## Benchmark specifics (from the spec)
 
-- GPU-Z: `-dump file.xml` pre-fills name/vendor/VRAM; capture window `TechPowerUp GPU-Z`.
+- GPU-Z: `-dump file.xml` pre-fills model/VRAM (brand always typed; subvendor ignored); capture only the Graphics
+  Card tab of the discrete card (switch away from an iGPU).
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1280 --height 720` — no `--max-time`, no benchmark preset; our own
-  10-min timer, then capture and kill.
-- OCCT: no CLI without an Enterprise license → FlaUI GUI automation with window-relative coordinate fallback.
-- Heaven: launch `Heaven.exe` directly with the launcher's args (windowed), send F9, detect completion by timer + pixel check.
+  10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
+- OCCT 17.1.10: no CLI without an Enterprise license → FlaUI GUI automation, window-relative clicks + Windows OCR as
+  fallback. Free version shows a support pop-up with a countdown before its START enables. Done = "Schedule
+  Completed" / Go Back; scroll the top hardware bar fully right, then crop from the GPU section's separator to the
+  right edge. VRAM errors: still save, log a warning.
+- Heaven: launch `Heaven.exe` with the launcher's args (1920x1080 windowed, no AA/stereo/multi-monitor; API, quality,
+  tessellation from form drop-downs), F9, done when the results dialog appears; save a crop of the dialog (15 px
+  margin) extended up to include the MSI Afterburner overlay.
+- Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. Any step crash aborts the whole job and logs
+  in red in the console.
 
 ## Never commit
 
