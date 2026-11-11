@@ -63,12 +63,11 @@
   ],
   "watchdog": {
     "enabled": true,
-    "maxTemperatureC": 90,
+    "warnTemperatureC": 85,
+    "maxTemperatureC": 95,
     "pollSeconds": 2
   },
-  "upload": {
-    "provider": "TeraBoxPlaywright",
-    "profileDir": ".playwright-profile",
-    "baseUrl": "https://www.terabox.com"
+  "teraBox": {
+    "clientExePath": "C:\\GpuBench\\Tools\\TeraBox\\TeraBox.exe"
   }
 }

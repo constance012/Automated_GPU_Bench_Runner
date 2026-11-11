@@ -46,6 +46,22 @@ public class ConfigExampleTests
     }
 
     [Fact]
+    public void Example_watchdog_warns_at_85_and_aborts_at_95()
+    {
+        var watchdog = LoadExample().Watchdog;
+        Assert.Equal(85, watchdog.WarnTemperatureC);
+        Assert.Equal(95, watchdog.MaxTemperatureC);
+    }
+
+    [Fact]
+    public void Warning_temperature_at_or_above_the_abort_limit_is_reported()
+    {
+        var config = LoadExample();
+        config.Watchdog.WarnTemperatureC = 95;
+        Assert.Contains(config.Validate(), e => e.Contains("warnTemperatureC"));
+    }
+
+    [Fact]
     public void Unknown_token_in_subfolder_template_is_reported()
     {
         var config = ConfigLoader.Parse("""

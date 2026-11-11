@@ -10,7 +10,7 @@ public sealed class AppConfig
 
     public WatchdogConfig Watchdog { get; set; } = new();
 
-    public UploadConfig Upload { get; set; } = new();
+    public TeraBoxConfig TeraBox { get; set; } = new();
 
     public StepConfig? GetStep(string id) =>
         Steps.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -69,6 +69,8 @@ public sealed class AppConfig
             errors.Add("watchdog.maxTemperatureC must be more than 0.");
         if (Watchdog.Enabled && Watchdog.PollSeconds <= 0)
             errors.Add("watchdog.pollSeconds must be more than 0.");
+        if (Watchdog.Enabled && Watchdog.WarnTemperatureC >= Watchdog.MaxTemperatureC)
+            errors.Add("watchdog.warnTemperatureC must be below watchdog.maxTemperatureC.");
 
         return errors;
     }
@@ -78,19 +80,21 @@ public sealed class WatchdogConfig
 {
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Abort the running step above this GPU temperature.</summary>
-    public int MaxTemperatureC { get; set; } = 90;
+    /// <summary>Above this GPU temperature the form shows a high-temperature warning; the job continues.</summary>
+    public int WarnTemperatureC { get; set; } = 85;
+
+    /// <summary>Above this GPU temperature the job is aborted and its processes killed.</summary>
+    public int MaxTemperatureC { get; set; } = 95;
 
     public int PollSeconds { get; set; } = 2;
 }
 
-public sealed class UploadConfig
+/// <summary>
+/// The TeraBox desktop client's folder backup uploads the PNGs, so the app only starts the client
+/// (it does not start with Windows on the bench PC).
+/// </summary>
+public sealed class TeraBoxConfig
 {
-    /// <summary>Which <c>IUploader</c> to use. Only "TeraBoxPlaywright" is planned for now.</summary>
-    public string Provider { get; set; } = "TeraBoxPlaywright";
-
-    /// <summary>Persistent browser profile holding the TeraBox login. Never commit this folder.</summary>
-    public string ProfileDir { get; set; } = ".playwright-profile";
-
-    public string BaseUrl { get; set; } = "https://www.terabox.com";
+    /// <summary>Path to the TeraBox desktop client; started on app launch if it is not running. Empty = don't start it.</summary>
+    public string ClientExePath { get; set; } = string.Empty;
 }
