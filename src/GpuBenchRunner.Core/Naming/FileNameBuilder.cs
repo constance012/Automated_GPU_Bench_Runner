@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace GpuBenchRunner.Core.Naming;
 
 /// <summary>
-/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_FurMark_10_Mins</c>
-/// into a safe file name such as <c>Galax_GTX_750_Slim_FurMark_10_Mins.png</c>.
+/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins</c>
+/// into a safe file name such as <c>Galax_GTX_750_Slim_OC_FurMark_10_Mins.png</c>.
 /// </summary>
 /// <remarks>
 /// Rules:
@@ -109,7 +109,7 @@ public static partial class FileNameBuilder
     internal static string ApplyCase(string word, CaseStyle style) => style switch
     {
         CaseStyle.LowerSnake => word.ToLowerInvariant(),
-        CaseStyle.TitleCase => char.ToUpperInvariant(word[0]) + word[1..],
+        CaseStyle.AsTyped => word,
         _ => throw new ArgumentOutOfRangeException(nameof(style), style, null),
     };
 }

@@ -7,8 +7,8 @@ public enum CaseStyle
     LowerSnake,
 
     /// <summary>
-    /// First letter of each word uppercased, the rest kept as typed, so "GTX" and "FurMark" survive:
-    /// <c>Galax_GTX_750_Slim_FurMark_10_Mins</c>.
+    /// Every word kept exactly as typed in the form and the template, so the operator decides the case:
+    /// <c>Galax_GTX_750_Slim_OC_FurMark_10_Mins</c>.
     /// </summary>
-    TitleCase,
+    AsTyped,
 }

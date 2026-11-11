@@ -44,7 +44,7 @@ public sealed class StepConfig
     /// <summary>Filename without extension; see <see cref="FileNameBuilder"/>.</summary>
     public string FileNameTemplate { get; set; } = string.Empty;
 
-    public CaseStyle CaseStyle { get; set; } = CaseStyle.TitleCase;
+    public CaseStyle CaseStyle { get; set; } = CaseStyle.AsTyped;
 
     public string BuildOutputPath(CardInfo card) =>
         FileNameBuilder.BuildPath(LocalFolder, FileNameTemplate, card, CaseStyle);

@@ -40,7 +40,7 @@ public class ConfigExampleTests
     {
         var config = ConfigLoader.Parse("""
             { "steps": [ { "id": "x", "exePath": "x.exe", "windowTitle": "X", "localFolder": "C:\\out",
-                           "fileNameTemplate": "{brand}_{colour}", "caseStyle": "TitleCase" } ] }
+                           "fileNameTemplate": "{brand}_{colour}", "caseStyle": "AsTyped" } ] }
             """);
         Assert.Contains(config.Validate(), e => e.Contains("{colour}"));
     }
