@@ -33,15 +33,19 @@ Types: `feat` `fix` `docs` `test` `refactor` `chore` `build` `ci` `perf`. In PR 
 except acronyms (OCCT, GPU) may stay uppercase. Commit scopes name the area touched, e.g. `naming`, `capture`,
 `config`, `app`, `upload`, `tests`, `readme`, `claude`.
 
-Every PR is assigned to `constance012` and gets the one label matching its type: `feature` `fix` `docs` `test`
-`refactor` `chore` `build` `ci` `perf` (`duplicate` / `invalid` / `wontfix` only for PRs closed without merging).
-PRs are squash-merged with a `type(scope): message (#N)` subject, and the branch is deleted.
+Every PR is assigned to `constance012`. Labels come from the PR's commits: count the commit types and add the
+labels of the 3 most frequent (fewer if the PR has fewer types; ties keep the order the types first appear).
+Labels: `feature` (for `feat`), `fix`, `docs`, `test`, `refactor`, `chore`, `build`, `ci`, `perf`. Re-check
+them if commits are added before merging. `duplicate` / `invalid` / `wontfix` are only for PRs closed unmerged.
+
+Merge with a normal merge commit so every branch commit is kept (no squash, no rebase). The merge commit subject
+is exactly `Merge branch '<branch-name>' into 'develop'`. Delete the branch after merging.
 
 ```bash
 git switch develop && git pull
 git switch -c feat/implement-gpuz-step
-gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --assignee constance012 --label feature --fill
-gh pr merge <N> --squash --delete-branch --subject "feat(steps): implement GPU-Z step (#<N>)"
+gh pr create --base develop --title "FEATURE-implement-GPU-Z-step" --assignee constance012 --label feature,test --fill
+gh pr merge <N> --merge --delete-branch --subject "Merge branch 'feat/implement-gpuz-step' into 'develop'"
 ```
 
 ## Commands
