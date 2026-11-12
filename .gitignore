@@ -513,6 +513,7 @@ gpuz*.xml
 # Local machine config (copy config/config.example.json to config/config.local.json)
 config/config.local.json
 **/config.local.json
+**/form-history.json
 
 # TeraBox / Playwright session data: cookies, tokens, browser profiles
 .playwright-profile/
