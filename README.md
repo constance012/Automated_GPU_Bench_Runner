@@ -32,7 +32,7 @@ client's folder backup uploads them.
 
 ```
 config/
-  config.example.json            committed example; copy to config.local.json (gitignored)
+  config.example.json            committed defaults; this PC's settings go to %LocalAppData%\GpuBenchRunner
 src/
   GpuBenchRunner.App/            WinForms UI (job form, step rows, console, Start/Cancel), runs as administrator
     Hardware/                    LibreHardwareMonitor temperature source
@@ -83,8 +83,8 @@ Build the release zip (runs the tests first):
 
 ## Configuration
 
-The app reads `config/config.example.json` next to the exe and lays `config/config.local.json` over it when it
-exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
+The app reads `config/config.example.json` next to the exe and lays `config.local.json` from
+`%LocalAppData%\GpuBenchRunner` over it when it exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
 FurMark's VSync and the TeraBox path into it. New defaults in a newer release's example therefore still apply.
 You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
 matched by `id`.
@@ -93,7 +93,10 @@ Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle`
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`), `stagingFolder` (empty =
 `%LocalAppData%\GpuBenchRunner\staging`) and `teraBox.clientExePath`. Exe paths and output folders picked in the
-form are saved to `config.local.json`; earlier card values are kept in `config/form-history.json` for autofill.
+form are saved to `config.local.json`; earlier card values are kept in `form-history.json` for autofill. Both live
+in `%LocalAppData%\GpuBenchRunner` with the staging folder, so the runner folder can be replaced or deleted freely.
+Files left next to the exe by an older version are moved there on first launch. Set `GPUBENCHRUNNER_DATA_DIR` to use
+another settings folder, e.g. for a test run.
 
 ### Filename templates
 
@@ -121,8 +124,8 @@ PNG. 3D apps must run windowed and unobscured: a borderless full-screen window c
 
 Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3). Download
 `GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
-runtime is bundled. To update, extract the new zip over the old folder: `config.local.json` is never in the zip,
-so your settings stay. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
+runtime is bundled. To update, extract the new zip over the old folder or into a new one: your settings live in
+`%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
 
 ## Never commit
 
