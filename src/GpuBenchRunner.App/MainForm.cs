@@ -168,7 +168,9 @@ internal sealed class MainForm : Form
             _rows.Add(row);
 
             if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
-                AddOptionsRow(table, rowIndex++, BuildFurMarkOptions(step));
+                AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
+
+            row.UpdateEnabled(jobRunning: false);
         }
 
         table.Controls.Add(new Label { Text = "TeraBox client", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
@@ -221,7 +223,11 @@ internal sealed class MainForm : Form
 
         foreach (var row in _rows)
         {
-            row.Check.CheckedChanged += (_, _) => RefreshTargets();
+            row.Check.CheckedChanged += (_, _) =>
+            {
+                row.UpdateEnabled(_runner is not null);
+                RefreshTargets();
+            };
             row.ExePath.Leave += (_, _) => SaveStepSettings(row);
             row.Folder.Leave += (_, _) => SaveStepSettings(row);
             row.BrowseExe.Click += (_, _) => BrowseExe(row.ExePath, $"Choose the {row.Config.DisplayName} executable", () => SaveStepSettings(row));
@@ -610,13 +616,10 @@ internal sealed class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
-        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _furMarkVsync })
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse })
             field.Enabled = !running;
-        foreach (var row in _rows.Where(r => r.Implemented))
-        {
-            row.Check.Enabled = row.ExePath.Enabled = row.Folder.Enabled = !running;
-            row.BrowseExe.Enabled = row.BrowseFolder.Enabled = !running;
-        }
+        foreach (var row in _rows)
+            row.UpdateEnabled(running);
 
         if (running)
             _countdown.ForeColor = SystemColors.ControlText;

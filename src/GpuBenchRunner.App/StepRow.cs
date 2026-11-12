@@ -67,6 +67,23 @@ internal sealed class StepRow
 
     public bool IsChecked => Implemented && Check.Checked;
 
+    /// <summary>The step's options line under its row (FurMark's VSync), if any.</summary>
+    public Control? Options { get; set; }
+
+    /// <summary>
+    /// Greys out everything that belongs to the step unless it is ticked, so the ticked steps stand out. While a job
+    /// runs, the whole row is locked, checkbox included.
+    /// </summary>
+    public void UpdateEnabled(bool jobRunning)
+    {
+        Check.Enabled = Implemented && !jobRunning;
+        var editable = IsChecked && !jobRunning;
+        ExePath.Enabled = BrowseExe.Enabled = Folder.Enabled = BrowseFolder.Enabled = editable;
+        Target.Enabled = IsChecked;
+        if (Options is not null)
+            Options.Enabled = editable;
+    }
+
     /// <summary>Sets the "saves into" text; the full path also shows as a tooltip when it is cut off.</summary>
     public void SetTarget(string text, ToolTip toolTip)
     {
