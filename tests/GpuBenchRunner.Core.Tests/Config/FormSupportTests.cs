@@ -20,23 +20,76 @@ public sealed class FormSupportTests : IDisposable
     private static AppConfig Example() =>
         ConfigLoader.LoadFile(Path.Combine(AppContext.BaseDirectory, "config", ConfigLoader.ExampleFileName));
 
-    [Fact]
-    public void SaveLocal_round_trips_and_wins_over_the_example()
-    {
+    private void CopyExampleToDir() =>
         File.Copy(Path.Combine(AppContext.BaseDirectory, "config", ConfigLoader.ExampleFileName),
             Path.Combine(Directory.CreateDirectory(_dir).FullName, ConfigLoader.ExampleFileName));
-        var config = Example();
-        config.GetStep("furmark")!.ExePath = @"I:\Tools\FurMark_win64\furmark.exe";
-        config.GetStep("furmark")!.LocalFolder = @"E:\Synced\FurMark";
 
-        ConfigLoader.SaveLocal(config, _dir);
-        var (loaded, path) = ConfigLoader.Load(_dir);
+    [Fact]
+    public void Local_values_are_laid_over_the_example()
+    {
+        CopyExampleToDir();
+        ConfigLoader.SetLocalStepValue(_dir, "furmark", "exePath", @"I:\Tools\FurMark_win64\furmark.exe");
+        ConfigLoader.SetLocalStepValue(_dir, "furmark", "localFolder", @"E:\Synced\FurMark");
+        ConfigLoader.SetLocalValue(_dir, ["teraBox", "clientExePath"], @"I:\TeraBox\terabox.exe");
 
-        Assert.EndsWith(ConfigLoader.LocalFileName, path);
-        Assert.Equal(@"I:\Tools\FurMark_win64\furmark.exe", loaded.GetStep("furmark")!.ExePath);
-        Assert.Equal(@"E:\Synced\FurMark", loaded.GetStep("furmark")!.LocalFolder);
-        Assert.Equal(CaseStyle.AsTyped, loaded.GetStep("furmark")!.CaseStyle);
+        var (loaded, source) = ConfigLoader.Load(_dir);
+        var furmark = loaded.GetStep("furmark")!;
+
+        Assert.Contains("+ " + ConfigLoader.LocalFileName, source);
+        Assert.Equal(@"I:\Tools\FurMark_win64\furmark.exe", furmark.ExePath);
+        Assert.Equal(@"E:\Synced\FurMark", furmark.LocalFolder);
+        Assert.Equal(@"I:\TeraBox\terabox.exe", loaded.TeraBox.ClientExePath);
+        // Everything the local file does not set still comes from the example.
+        Assert.Equal(Example().GetStep("furmark")!.Args, furmark.Args);
+        Assert.Equal(CaseStyle.AsTyped, furmark.CaseStyle);
+        Assert.Equal(["gpuz", "furmark", "occt", "heaven"], loaded.Steps.Select(s => s.Id));
         Assert.Empty(loaded.Validate());
+    }
+
+    [Fact]
+    public void Local_file_only_holds_the_values_set_from_the_form()
+    {
+        ConfigLoader.SetLocalStepValue(_dir, "furmark", "exePath", @"I:\a.exe");
+        ConfigLoader.SetLocalStepValue(_dir, "furmark", "localFolder", @"E:\out");
+        ConfigLoader.SetLocalStepValue(_dir, "gpuz", "exePath", @"I:\g.exe");
+
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, ConfigLoader.LocalFileName)))!;
+        var steps = json["steps"]!.AsArray();
+
+        Assert.Equal(2, steps.Count);
+        Assert.Equal(["id", "exePath", "localFolder"], steps[0]!.AsObject().Select(p => p.Key));
+        Assert.Null(json["watchdog"]);
+    }
+
+    [Fact]
+    public void Hand_edited_local_keys_survive_a_save()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, ConfigLoader.LocalFileName), """
+            // bench PC overrides
+            { "watchdog": { "pollSeconds": 5 }, "steps": [ { "id": "FurMark", "durationSeconds": 900 } ] }
+            """);
+
+        ConfigLoader.SetLocalStepValue(_dir, "furmark", "exePath", @"I:\f.exe");
+        CopyExampleToDir();
+        var (loaded, _) = ConfigLoader.Load(_dir);
+
+        Assert.Equal(5, loaded.Watchdog.PollSeconds);
+        Assert.Equal(95, loaded.Watchdog.MaxTemperatureC);
+        Assert.Equal(900, loaded.GetStep("furmark")!.DurationSeconds);
+        Assert.Equal(@"I:\f.exe", loaded.GetStep("furmark")!.ExePath);
+    }
+
+    [Fact]
+    public void Local_file_alone_is_enough()
+    {
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "config", ConfigLoader.ExampleFileName),
+            Path.Combine(Directory.CreateDirectory(_dir).FullName, ConfigLoader.LocalFileName));
+
+        var (loaded, source) = ConfigLoader.Load(_dir);
+
+        Assert.EndsWith(ConfigLoader.LocalFileName, source);
+        Assert.Equal(4, loaded.Steps.Count);
     }
 
     [Fact]

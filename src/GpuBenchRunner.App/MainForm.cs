@@ -347,9 +347,14 @@ internal sealed class MainForm : Form
         if (exe == row.Config.ExePath && folder == row.Config.LocalFolder)
             return;
 
+        var id = row.Config.Id;
+        SaveLocal($"{row.Config.DisplayName} settings saved.", () =>
+        {
+            ConfigLoader.SetLocalStepValue(_configDir, id, "exePath", exe);
+            return ConfigLoader.SetLocalStepValue(_configDir, id, "localFolder", folder);
+        });
         row.Config.ExePath = exe;
         row.Config.LocalFolder = folder;
-        SaveConfig($"{row.Config.DisplayName} settings saved.");
         RefreshTargets();
     }
 
@@ -359,17 +364,18 @@ internal sealed class MainForm : Form
         if (path == _config.TeraBox.ClientExePath)
             return;
         _config.TeraBox.ClientExePath = path;
-        SaveConfig("TeraBox client path saved.");
+        SaveLocal("TeraBox client path saved.", () => ConfigLoader.SetLocalValue(_configDir, ["teraBox", "clientExePath"], path));
     }
 
-    private void SaveConfig(string message)
+    /// <summary>Writes one change to config.local.json, which only holds what this PC sets in the form.</summary>
+    private void SaveLocal(string message, Func<string> write)
     {
         try
         {
-            var path = ConfigLoader.SaveLocal(_config, _configDir);
+            var path = write();
             _console.Write(ConsoleLevel.Info, "app", $"{message} ({path})");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             _console.Write(ConsoleLevel.Error, "app", $"Could not save {ConfigLoader.LocalFileName}: {ex.Message}");
         }
