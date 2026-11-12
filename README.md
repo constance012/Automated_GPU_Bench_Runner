@@ -13,7 +13,7 @@ client's folder backup uploads them.
 
 | # | App | How it runs | Example output |
 |---|-----|-------------|----------------|
-| 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM, then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
+| 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
 | 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
 | 3 | OCCT | VRAM test at 100 % for 10 min via GUI automation (FlaUI, coordinate + OCR fallback), crop of the GPU and results side | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed), F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
