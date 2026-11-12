@@ -25,6 +25,12 @@ public sealed class StepConfig
 
     public string Args { get; set; } = string.Empty;
 
+    /// <summary>
+    /// FurMark only for now: VSync on caps the frame rate at the monitor's refresh rate (60 FPS on the bench), which
+    /// can keep a fast GPU from full load. Off by default; set from the form's checkbox.
+    /// </summary>
+    public bool Vsync { get; set; }
+
     /// <summary>Our own run timer in seconds. 0 means the step decides when it is done.</summary>
     public int DurationSeconds { get; set; }
 

@@ -20,7 +20,10 @@
       "displayName": "FurMark 2",
       "enabled": true,
       "exePath": "C:\\GpuBench\\Tools\\FurMark2\\furmark.exe",
-      "args": "--demo furmark-gl --width 1280 --height 720",
+      // 1920x1080 to match the bench monitor; FurMark shrinks the window to fit and captures are clipped to the
+      // screen's usable area. --vsync is added from the "vsync" setting (form checkbox).
+      "args": "--demo furmark-gl --width 1920 --height 1080",
+      "vsync": false,
       "durationSeconds": 600,
       "windowTitle": "^Geeks3D FurMark 2(\\.\\d+)+ - ",
       "windowMatch": "Regex",

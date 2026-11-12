@@ -27,9 +27,15 @@ public sealed partial class FurMarkStep : IBenchmarkStep
         return match.Success && int.TryParse(match.Groups[1].Value, out var fps) && fps > 0;
     }
 
+    /// <summary>The form's options as FurMark arguments: <c>--vsync 0</c> or <c>--vsync 1</c>.</summary>
+    internal static string OptionArgs(Config.StepConfig config) => $"--vsync {(config.Vsync ? 1 : 0)}";
+
     public Task LaunchAsync(StepContext context, CancellationToken cancellationToken)
     {
-        StepProcess.Start(context);
+        StepProcess.Start(context, OptionArgs(context.Config));
+        context.Info(context.Config.Vsync
+            ? "VSync on: the frame rate is capped at the monitor's refresh rate."
+            : "VSync off: the frame rate is not capped (unless the driver or a frame limiter forces it).");
         return Task.CompletedTask;
     }
 

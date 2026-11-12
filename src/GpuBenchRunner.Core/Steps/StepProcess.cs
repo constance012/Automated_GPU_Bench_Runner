@@ -5,21 +5,25 @@ namespace GpuBenchRunner.Core.Steps;
 /// <summary>Shared process handling for steps.</summary>
 public static class StepProcess
 {
-    /// <summary>Starts the step's <c>exePath</c> with its <c>args</c> and tracks it as the main process.</summary>
-    public static Process Start(StepContext context)
+    /// <summary>
+    /// Starts the step's <c>exePath</c> with its <c>args</c> (plus <paramref name="extraArgs"/> from form options)
+    /// and tracks it as the main process.
+    /// </summary>
+    public static Process Start(StepContext context, string? extraArgs = null)
     {
         var config = context.Config;
         if (!File.Exists(config.ExePath))
             throw new FileNotFoundException($"{config.DisplayName} not found at '{config.ExePath}'.", config.ExePath);
 
-        var process = Process.Start(new ProcessStartInfo(config.ExePath, config.Args)
+        var args = string.Join(' ', new[] { config.Args, extraArgs }.Where(a => !string.IsNullOrWhiteSpace(a)));
+        var process = Process.Start(new ProcessStartInfo(config.ExePath, args)
         {
             WorkingDirectory = Path.GetDirectoryName(config.ExePath) ?? string.Empty,
             UseShellExecute = false,
         }) ?? throw new InvalidOperationException($"Could not start {config.ExePath}.");
 
         context.TrackProcess(process, isMain: true);
-        context.Info($"Started {Path.GetFileName(config.ExePath)} {config.Args} (PID {process.Id}).".Replace("  ", " "));
+        context.Info($"Started {Path.GetFileName(config.ExePath)} {args} (PID {process.Id}).".Replace("  ", " "));
         return process;
     }
 
