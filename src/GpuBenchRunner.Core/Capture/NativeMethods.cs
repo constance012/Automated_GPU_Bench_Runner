@@ -28,6 +28,24 @@ internal static class NativeMethods
     // DPI_AWARENESS enum value for per-monitor awareness (V1 and V2 both report this).
     internal const int DPI_AWARENESS_PER_MONITOR_AWARE = 2;
 
+    internal const int MONITOR_DEFAULTTONEAREST = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr MonitorFromWindow(IntPtr hwnd, int dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
     internal const int WM_COMMAND = 0x0111;
     internal const int CB_GETCOUNT = 0x0146;
     internal const int CB_GETCURSEL = 0x0147;
