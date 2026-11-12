@@ -12,6 +12,18 @@ public sealed class AppConfig
 
     public TeraBoxConfig TeraBox { get; set; } = new();
 
+    /// <summary>
+    /// Where steps save PNGs until every step has finished. Must be outside the synced folder. Empty means
+    /// <c>%LocalAppData%\GpuBenchRunner\staging</c>.
+    /// </summary>
+    public string StagingFolder { get; set; } = string.Empty;
+
+    public static string DefaultStagingFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GpuBenchRunner", "staging");
+
+    public string ResolveStagingFolder() =>
+        string.IsNullOrWhiteSpace(StagingFolder) ? DefaultStagingFolder : Environment.ExpandEnvironmentVariables(StagingFolder);
+
     public StepConfig? GetStep(string id) =>
         Steps.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
 
@@ -32,8 +44,7 @@ public sealed class AppConfig
 
             if (string.IsNullOrWhiteSpace(step.Id))
                 errors.Add($"{label}: id is empty.");
-            if (string.IsNullOrWhiteSpace(step.ExePath))
-                errors.Add($"{label}: exePath is empty.");
+            // exePath is checked per checked step by JobValidator: unticked steps may leave it empty.
             if (string.IsNullOrWhiteSpace(step.WindowTitle))
                 errors.Add($"{label}: windowTitle is empty.");
             if (string.IsNullOrWhiteSpace(step.LocalFolder))

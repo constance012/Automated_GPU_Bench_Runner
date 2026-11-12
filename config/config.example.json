@@ -67,6 +67,9 @@
     "maxTemperatureC": 95,
     "pollSeconds": 2
   },
+  // Where PNGs wait until every step has finished; empty = %LocalAppData%\GpuBenchRunner\staging.
+  // Must be outside the folders the TeraBox client syncs.
+  "stagingFolder": "",
   "teraBox": {
     "clientExePath": "C:\\GpuBench\\Tools\\TeraBox\\TeraBox.exe"
   }

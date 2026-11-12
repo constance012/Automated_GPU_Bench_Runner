@@ -54,4 +54,19 @@ public static class ConfigLoader
     public static AppConfig Parse(string json) =>
         JsonSerializer.Deserialize<AppConfig>(json, JsonOptions)
         ?? throw new JsonException("Config file is empty.");
+
+    /// <summary>
+    /// Writes <paramref name="config"/> to <c>config.local.json</c> in <paramref name="configDir"/> (the form's exe
+    /// paths and folders end up here). Written to a temp file first so a crash never leaves a half-written config.
+    /// </summary>
+    public static string SaveLocal(AppConfig config, string? configDir = null)
+    {
+        var dir = configDir ?? DefaultConfigDir;
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, LocalFileName);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(config, JsonOptions));
+        File.Move(temp, path, overwrite: true);
+        return path;
+    }
 }
