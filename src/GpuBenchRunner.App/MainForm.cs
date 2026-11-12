@@ -37,6 +37,7 @@ internal sealed class MainForm : Form
     private readonly Button _cancel = new() { Text = "Cancel", Width = 110, Height = 34, Enabled = false };
     private readonly List<StepRow> _rows = [];
     private readonly ToolTip _toolTip = new();
+    private readonly CheckBox _furMarkVsync = new() { Text = "FurMark VSync", AutoSize = true };
 
     private AppConfig _config = new();
     private FormHistory _history = new();
@@ -165,6 +166,9 @@ internal sealed class MainForm : Form
             var row = new StepRow(step, implemented, "Coming in M2");
             row.AddTo(table, rowIndex++);
             _rows.Add(row);
+
+            if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
+                AddOptionsRow(table, rowIndex++, BuildFurMarkOptions(step));
         }
 
         table.Controls.Add(new Label { Text = "TeraBox client", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
@@ -177,6 +181,35 @@ internal sealed class MainForm : Form
 
         box.Controls.Add(table);
         return box;
+    }
+
+    /// <summary>A step's options on their own line under its row (FurMark's VSync now, Heaven's settings in M2).</summary>
+    private static void AddOptionsRow(TableLayoutPanel table, int rowIndex, Control options)
+    {
+        table.Controls.Add(options, 1, rowIndex);
+        table.SetColumnSpan(options, 6);
+    }
+
+    private Control BuildFurMarkOptions(StepConfig furmark)
+    {
+        _furMarkVsync.Checked = furmark.Vsync;
+        var note = new Label
+        {
+            Text = "Caps FurMark at the monitor's refresh rate (60 FPS on the bench). Leave off so fast GPUs reach full load.",
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(6, 6, 0, 0),
+        };
+        var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        panel.Controls.AddRange([_furMarkVsync, note]);
+
+        _furMarkVsync.CheckedChanged += (_, _) =>
+        {
+            furmark.Vsync = _furMarkVsync.Checked;
+            var on = furmark.Vsync;
+            SaveLocal($"FurMark VSync {(on ? "on" : "off")}.", () => ConfigLoader.SetLocalStepValue(_configDir, furmark.Id, "vsync", on));
+        };
+        return panel;
     }
 
     // ---------------------------------------------------------------- events
@@ -566,7 +599,7 @@ internal sealed class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
-        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse })
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _furMarkVsync })
             field.Enabled = !running;
         foreach (var row in _rows.Where(r => r.Implemented))
         {
