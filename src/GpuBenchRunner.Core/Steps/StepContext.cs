@@ -68,6 +68,8 @@ public sealed class StepContext
     public Process TrackProcess(Process process, bool isMain = false)
     {
         _processes.Add(process);
+        if (!ChildProcessGuard.Track(process))
+            Warn($"PID {process.Id} could not be tied to the runner; it will not be killed if the runner itself crashes.");
         if (isMain)
             MainProcess = process;
         return process;
