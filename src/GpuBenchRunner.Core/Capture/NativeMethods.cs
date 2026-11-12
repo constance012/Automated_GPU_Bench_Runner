@@ -28,9 +28,36 @@ internal static class NativeMethods
     // DPI_AWARENESS enum value for per-monitor awareness (V1 and V2 both report this).
     internal const int DPI_AWARENESS_PER_MONITOR_AWARE = 2;
 
+    internal const int WM_COMMAND = 0x0111;
+    internal const int CB_GETCOUNT = 0x0146;
+    internal const int CB_GETCURSEL = 0x0147;
+    internal const int CB_GETLBTEXT = 0x0148;
+    internal const int CB_GETLBTEXTLEN = 0x0149;
+    internal const int CB_SETCURSEL = 0x014E;
+    internal const int CBN_SELCHANGE = 1;
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    internal static extern IntPtr SendMessageText(IntPtr hWnd, int msg, IntPtr wParam, StringBuilder lParam);
+
+    [DllImport("user32.dll")]
+    internal static extern int GetDlgCtrlID(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr GetParent(IntPtr hWnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetWindowTextLength(IntPtr hWnd);
