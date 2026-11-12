@@ -7,8 +7,8 @@
     Output: artifacts\GpuBenchRunner-v<Version>-win-x64.zip containing
         GpuBenchRunner.exe            (.NET runtime bundled; runs as administrator)
         config\config.example.json
-    config.local.json and form-history.json are never included, so extracting a new zip over an old copy keeps the
-    bench PC's settings.
+    The bench PC's settings (config.local.json, form-history.json) live in %LocalAppData%\GpuBenchRunner and are
+    never in the zip, so the runner folder can be replaced or deleted without losing them.
 
     Test this exact zip before publishing it; the GitHub release must upload this file, not a rebuild.
 
