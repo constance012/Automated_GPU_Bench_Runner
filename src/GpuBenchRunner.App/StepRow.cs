@@ -26,8 +26,25 @@ internal sealed class StepRow
         BrowseExe = new Button { Text = "Browse…", AutoSize = true, Enabled = implemented };
         Folder = new TextBox { Text = config.LocalFolder, Dock = DockStyle.Fill, Enabled = implemented };
         BrowseFolder = new Button { Text = "Browse…", AutoSize = true, Enabled = implemented };
-        Target = new Label { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
-        State = new Label { AutoSize = true, Anchor = AnchorStyles.Left, Text = implemented ? string.Empty : notReadyNote ?? string.Empty };
+        // Fixed-size labels: an auto-sized label grows with the card name as you type and makes the whole table
+        // (and the path fields) widen. Long text is cut with "…" and shown in full as a tooltip.
+        Target = new Label
+        {
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = SystemColors.GrayText,
+            Width = 260,
+        };
+        State = new Label
+        {
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Width = 110,
+            Text = implemented ? string.Empty : notReadyNote ?? string.Empty,
+        };
     }
 
     public StepConfig Config { get; }
@@ -49,6 +66,13 @@ internal sealed class StepRow
     public Label State { get; }
 
     public bool IsChecked => Implemented && Check.Checked;
+
+    /// <summary>Sets the "saves into" text; the full path also shows as a tooltip when it is cut off.</summary>
+    public void SetTarget(string text, ToolTip toolTip)
+    {
+        Target.Text = text;
+        toolTip.SetToolTip(Target, text);
+    }
 
     public void SetState(StepState state)
     {

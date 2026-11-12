@@ -36,6 +36,7 @@ internal sealed class MainForm : Form
     private readonly Button _start = new() { Text = "Start", Width = 110, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
     private readonly Button _cancel = new() { Text = "Cancel", Width = 110, Height = 34, Enabled = false };
     private readonly List<StepRow> _rows = [];
+    private readonly ToolTip _toolTip = new();
 
     private AppConfig _config = new();
     private FormHistory _history = new();
@@ -143,13 +144,15 @@ internal sealed class MainForm : Form
     {
         var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
         var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 7 };
+        // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
+        // a long card name never resizes the table.
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
 
         string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "Saves into", "State"];
         for (var i = 0; i < headers.Length; i++)
@@ -425,13 +428,13 @@ internal sealed class MainForm : Form
                 continue;
             try
             {
-                row.Target.Text = string.IsNullOrWhiteSpace(card.Brand) || string.IsNullOrWhiteSpace(card.Model)
+                row.SetTarget(string.IsNullOrWhiteSpace(card.Brand) || string.IsNullOrWhiteSpace(card.Model)
                     ? "—"
-                    : row.Config.BuildRelativeOutputPath(card);
+                    : row.Config.BuildRelativeOutputPath(card), _toolTip);
             }
             catch (Exception ex) when (ex is FileNameTemplateException or ArgumentException)
             {
-                row.Target.Text = ex.Message;
+                row.SetTarget(ex.Message, _toolTip);
             }
         }
 
