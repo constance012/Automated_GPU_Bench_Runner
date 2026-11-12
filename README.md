@@ -14,7 +14,7 @@ client's folder backup uploads them.
 | # | App | How it runs | Example output |
 |---|-----|-------------|----------------|
 | 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM, then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
-| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1280 --height 720`, our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
+| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
 | 3 | OCCT | VRAM test at 100 % for 10 min via GUI automation (FlaUI, coordinate + OCR fallback), crop of the GPU and results side | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed), F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client on launch | — |
@@ -83,16 +83,13 @@ Build the release zip (runs the tests first):
 
 ## Configuration
 
-The app reads `config/config.local.json` next to the exe if it exists, otherwise `config/config.example.json`.
-To configure a bench PC:
+The app reads `config/config.example.json` next to the exe and lays `config/config.local.json` over it when it
+exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
+FurMark's VSync and the TeraBox path into it. New defaults in a newer release's example therefore still apply.
+You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
+matched by `id`.
 
-```bash
-cp config/config.example.json config/config.local.json
-```
-
-Then edit exe paths and folders. Rebuild (or copy the file next to the exe) so it lands in the output folder.
-
-Per step: `exePath`, `args`, `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
+Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`), `stagingFolder` (empty =
 `%LocalAppData%\GpuBenchRunner\staging`) and `teraBox.clientExePath`. Exe paths and output folders picked in the
@@ -116,8 +113,9 @@ exists is overwritten, always with a lowercase `.png`.
 
 The process is per-monitor DPI aware (PerMonitorV2). A capture restores the window, brings it to the front
 (`SetForegroundWindow`, with an `AttachThreadInput` fallback), reads its visible bounds with
-`DWMWA_EXTENDED_FRAME_BOUNDS`, waits 300 ms to settle, then `CopyFromScreen`s it to PNG. 3D apps must run
-windowed and unobscured.
+`DWMWA_EXTENDED_FRAME_BOUNDS`, clips them to the monitor's usable area (so a screen-sized FurMark or Heaven
+window never captures the taskbar or an off-screen strip), waits 300 ms to settle, then `CopyFromScreen`s it to
+PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
 
 ## Releases
 
