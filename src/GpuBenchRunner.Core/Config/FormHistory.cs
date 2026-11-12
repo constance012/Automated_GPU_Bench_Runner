@@ -4,7 +4,7 @@ namespace GpuBenchRunner.Core.Config;
 
 /// <summary>
 /// Values typed into the job form on earlier runs, offered as autofill suggestions (most recent first).
-/// Stored as <c>form-history.json</c> in the config folder, never committed.
+/// Stored as <c>form-history.json</c> in <see cref="AppPaths.UserDataDir"/>, never committed.
 /// </summary>
 public sealed class FormHistory
 {

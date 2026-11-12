@@ -18,8 +18,7 @@ public sealed class AppConfig
     /// </summary>
     public string StagingFolder { get; set; } = string.Empty;
 
-    public static string DefaultStagingFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GpuBenchRunner", "staging");
+    public static string DefaultStagingFolder => Path.Combine(AppPaths.UserDataDir, "staging");
 
     public string ResolveStagingFolder() =>
         string.IsNullOrWhiteSpace(StagingFolder) ? DefaultStagingFolder : Environment.ExpandEnvironmentVariables(StagingFolder);

@@ -16,7 +16,7 @@ internal sealed class MainForm : Form
 {
     private static readonly string[] ImplementedSteps = ["gpuz", "furmark"];
 
-    private readonly string _configDir = ConfigLoader.DefaultConfigDir;
+    private readonly string _userDir = AppPaths.UserDataDir;
     private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
     private readonly Progress<JobEvent> _events;
     private readonly CancellationTokenSource _appClosing = new();
@@ -207,7 +207,7 @@ internal sealed class MainForm : Form
         {
             furmark.Vsync = _furMarkVsync.Checked;
             var on = furmark.Vsync;
-            SaveLocal($"FurMark VSync {(on ? "on" : "off")}.", () => ConfigLoader.SetLocalStepValue(_configDir, furmark.Id, "vsync", on));
+            SaveLocal($"FurMark VSync {(on ? "on" : "off")}.", () => ConfigLoader.SetLocalStepValue(_userDir, furmark.Id, "vsync", on));
         };
         return panel;
     }
@@ -324,9 +324,20 @@ internal sealed class MainForm : Form
     {
         try
         {
-            var (config, path) = ConfigLoader.Load(_configDir);
+            // Settings from an older runner kept them next to the exe; move them to %LocalAppData% once.
+            foreach (var moved in AppPaths.MigrateUserFiles(AppPaths.ExampleConfigDir, _userDir))
+                _console.Write(ConsoleLevel.Info, "app", $"Moved {moved} from the runner folder to {_userDir}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not move old settings to {_userDir}: {ex.Message}");
+        }
+
+        try
+        {
+            var (config, path) = ConfigLoader.Load(AppPaths.ExampleConfigDir, _userDir);
             _config = config;
-            _history = FormHistory.Load(_configDir);
+            _history = FormHistory.Load(_userDir);
             FillHistory();
             _console.Write(ConsoleLevel.Info, "app", $"Config: {path}");
             foreach (var error in _config.Validate())
@@ -335,7 +346,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            _console.Write(ConsoleLevel.Error, "app", $"Could not load the config from {_configDir}: {ex.Message}");
+            _console.Write(ConsoleLevel.Error, "app", $"Could not load the config: {ex.Message}");
             return false;
         }
     }
@@ -364,7 +375,7 @@ internal sealed class MainForm : Form
         FormHistory.Remember(_history.Suffixes, _suffix.Text);
         try
         {
-            _history.Save(_configDir);
+            _history.Save(_userDir);
             FillHistory();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -383,8 +394,8 @@ internal sealed class MainForm : Form
         var id = row.Config.Id;
         SaveLocal($"{row.Config.DisplayName} settings saved.", () =>
         {
-            ConfigLoader.SetLocalStepValue(_configDir, id, "exePath", exe);
-            return ConfigLoader.SetLocalStepValue(_configDir, id, "localFolder", folder);
+            ConfigLoader.SetLocalStepValue(_userDir, id, "exePath", exe);
+            return ConfigLoader.SetLocalStepValue(_userDir, id, "localFolder", folder);
         });
         row.Config.ExePath = exe;
         row.Config.LocalFolder = folder;
@@ -397,7 +408,7 @@ internal sealed class MainForm : Form
         if (path == _config.TeraBox.ClientExePath)
             return;
         _config.TeraBox.ClientExePath = path;
-        SaveLocal("TeraBox client path saved.", () => ConfigLoader.SetLocalValue(_configDir, ["teraBox", "clientExePath"], path));
+        SaveLocal("TeraBox client path saved.", () => ConfigLoader.SetLocalValue(_userDir, ["teraBox", "clientExePath"], path));
     }
 
     /// <summary>Writes one change to config.local.json, which only holds what this PC sets in the form.</summary>

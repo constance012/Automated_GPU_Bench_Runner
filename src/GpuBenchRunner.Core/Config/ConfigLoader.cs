@@ -5,8 +5,8 @@ using System.Text.Json.Serialization;
 namespace GpuBenchRunner.Core.Config;
 
 /// <summary>
-/// Loads the config from a config folder: <c>config.example.json</c> holds the defaults and
-/// <c>config.local.json</c>, when present, is laid over it. The local file only holds what this PC changes (exe paths,
+/// Loads the config: <c>config.example.json</c> (next to the exe) holds the defaults and <c>config.local.json</c>
+/// (in <see cref="AppPaths.UserDataDir"/>), when present, is laid over it. The local file only holds what this PC changes (exe paths,
 /// folders, options picked in the form), so new defaults in the example (e.g. FurMark's arguments) still apply.
 /// </summary>
 /// <remarks>
@@ -34,29 +34,27 @@ public static class ConfigLoader
         AllowTrailingCommas = true,
     };
 
-    /// <summary>Default config folder: <c>config</c> next to the executable.</summary>
-    public static string DefaultConfigDir => Path.Combine(AppContext.BaseDirectory, "config");
-
     /// <summary>
-    /// Loads the example with the local file laid over it. <c>SourcePath</c> names the file(s) used, for the console.
+    /// Loads <c>config.example.json</c> from <paramref name="exampleDir"/> (next to the exe) with
+    /// <c>config.local.json</c> from <paramref name="localDir"/> (<see cref="AppPaths.UserDataDir"/>) laid over it.
+    /// <c>SourcePath</c> names the file(s) used, for the console.
     /// </summary>
-    public static (AppConfig Config, string SourcePath) Load(string? configDir = null)
+    public static (AppConfig Config, string SourcePath) Load(string exampleDir, string localDir)
     {
-        var dir = configDir ?? DefaultConfigDir;
-        var examplePath = Path.Combine(dir, ExampleFileName);
-        var localPath = Path.Combine(dir, LocalFileName);
+        var examplePath = Path.Combine(exampleDir, ExampleFileName);
+        var localPath = Path.Combine(localDir, LocalFileName);
         var hasExample = File.Exists(examplePath);
         var hasLocal = File.Exists(localPath);
 
         if (!hasExample && !hasLocal)
-            throw new FileNotFoundException($"No {ExampleFileName} or {LocalFileName} found in '{dir}'.", examplePath);
+            throw new FileNotFoundException($"Neither {examplePath} nor {localPath} exists.", examplePath);
 
         var merged = hasExample ? ParseObject(File.ReadAllText(examplePath), examplePath) : new JsonObject();
         if (hasLocal)
             Merge(merged, ParseObject(File.ReadAllText(localPath), localPath));
 
         var config = merged.Deserialize<AppConfig>(JsonOptions) ?? throw new JsonException("Config is empty.");
-        var source = hasExample && hasLocal ? $"{examplePath} + {LocalFileName}" : hasLocal ? localPath : examplePath;
+        var source = hasExample && hasLocal ? $"{examplePath} + {localPath}" : hasLocal ? localPath : examplePath;
         return (config, source);
     }
 

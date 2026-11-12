@@ -32,10 +32,10 @@ public sealed class FormSupportTests : IDisposable
         ConfigLoader.SetLocalStepValue(_dir, "furmark", "localFolder", @"E:\Synced\FurMark");
         ConfigLoader.SetLocalValue(_dir, ["teraBox", "clientExePath"], @"I:\TeraBox\terabox.exe");
 
-        var (loaded, source) = ConfigLoader.Load(_dir);
+        var (loaded, source) = ConfigLoader.Load(_dir, _dir);
         var furmark = loaded.GetStep("furmark")!;
 
-        Assert.Contains("+ " + ConfigLoader.LocalFileName, source);
+        Assert.EndsWith(" + " + Path.Combine(_dir, ConfigLoader.LocalFileName), source);
         Assert.Equal(@"I:\Tools\FurMark_win64\furmark.exe", furmark.ExePath);
         Assert.Equal(@"E:\Synced\FurMark", furmark.LocalFolder);
         Assert.Equal(@"I:\TeraBox\terabox.exe", loaded.TeraBox.ClientExePath);
@@ -72,7 +72,7 @@ public sealed class FormSupportTests : IDisposable
 
         ConfigLoader.SetLocalStepValue(_dir, "furmark", "exePath", @"I:\f.exe");
         CopyExampleToDir();
-        var (loaded, _) = ConfigLoader.Load(_dir);
+        var (loaded, _) = ConfigLoader.Load(_dir, _dir);
 
         Assert.Equal(5, loaded.Watchdog.PollSeconds);
         Assert.Equal(95, loaded.Watchdog.MaxTemperatureC);
@@ -86,7 +86,7 @@ public sealed class FormSupportTests : IDisposable
         File.Copy(Path.Combine(AppContext.BaseDirectory, "config", ConfigLoader.ExampleFileName),
             Path.Combine(Directory.CreateDirectory(_dir).FullName, ConfigLoader.LocalFileName));
 
-        var (loaded, source) = ConfigLoader.Load(_dir);
+        var (loaded, source) = ConfigLoader.Load(_dir, _dir);
 
         Assert.EndsWith(ConfigLoader.LocalFileName, source);
         Assert.Equal(4, loaded.Steps.Count);

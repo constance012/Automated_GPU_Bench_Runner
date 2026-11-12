@@ -19,10 +19,10 @@
     <ProjectReference Include="..\GpuBenchRunner.Upload\GpuBenchRunner.Upload.csproj" />
   </ItemGroup>
 
-  <!-- Ship the config next to the exe. config.local.json is gitignored and only copied when present. -->
+  <!-- Ship the example config next to the exe. This PC's settings (config.local.json, form-history.json) live in
+       %LocalAppData%\GpuBenchRunner, never next to the exe or in the repo. -->
   <ItemGroup>
     <None Include="..\..\config\config.example.json" Link="config\config.example.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\config\config.local.json" Link="config\config.local.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\config\config.local.json')" />
   </ItemGroup>
 
 </Project>
