@@ -2,7 +2,9 @@
 
 A Windows tool for a GPU refurbishing bench. It runs a fixed set of benchmarks one by one on the installed card,
 screenshots each result window, and saves the PNGs with per-step filename templates into per-step folders (a brand
-subfolder for GPU-Z, a model subfolder for the rest). The TeraBox desktop client's folder backup uploads them.
+subfolder for GPU-Z, a model subfolder for the rest). Screenshots wait in a staging folder and only move into the
+synced folder once every step has finished, so a crashed or cancelled run uploads nothing. The TeraBox desktop
+client's folder backup uploads them.
 
 **Spec:** [GpuBenchRunner — Spec](https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D)
 (shareable doc with every decision; comment there to change requirements).
@@ -22,7 +24,7 @@ subfolder for GPU-Z, a model subfolder for the rest). The TeraBox desktop client
 | Milestone | Scope | State |
 |-----------|-------|-------|
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
-| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel | next |
+| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | next |
 | M2 | OCCT and Unigine Heaven | planned |
 | M3 | Start the TeraBox desktop client on launch | planned |
 
@@ -100,6 +102,13 @@ The process is per-monitor DPI aware (PerMonitorV2). A capture restores the wind
 (`SetForegroundWindow`, with an `AttachThreadInput` fallback), reads its visible bounds with
 `DWMWA_EXTENDED_FRAME_BOUNDS`, waits 300 ms to settle, then `CopyFromScreen`s it to PNG. 3D apps must run
 windowed and unobscured.
+
+## Releases
+
+Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3). Download
+`GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
+runtime is bundled. To update, extract the new zip over the old folder: `config.local.json` is never in the zip,
+so your settings stay. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
 
 ## Never commit
 
