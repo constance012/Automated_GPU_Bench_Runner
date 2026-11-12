@@ -24,7 +24,7 @@ client's folder backup uploads them.
 | Milestone | Scope | State |
 |-----------|-------|-------|
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
-| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | next |
+| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | in review |
 | M2 | OCCT and Unigine Heaven | planned |
 | M3 | Start the TeraBox desktop client on launch | planned |
 
@@ -34,15 +34,20 @@ client's folder backup uploads them.
 config/
   config.example.json            committed example; copy to config.local.json (gitignored)
 src/
-  GpuBenchRunner.App/            WinForms UI (job form, step checkboxes, log, Cancel)
+  GpuBenchRunner.App/            WinForms UI (job form, step rows, console, Start/Cancel), runs as administrator
+    Hardware/                    LibreHardwareMonitor temperature source
   GpuBenchRunner.Core/
     Naming/                      FileNameBuilder, CardInfo, CaseStyle
-    Config/                      AppConfig, StepConfig, ConfigLoader
-    Capture/                     WindowFinder, WindowCapture, DpiAwareness
-    Steps/                       IBenchmarkStep, StepContext
+    Config/                      AppConfig, StepConfig, ConfigLoader, FormHistory
+    Capture/                     WindowFinder, WindowCapture, ComboBoxControl, DpiAwareness
+    Jobs/                        JobRunner (staging, crash abort), JobValidator, CrashProbe, ChildProcessGuard
+    GpuZ/                        GPU-Z dump reader
+    Monitoring/                  TemperatureWatchdog
+    Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep
   GpuBenchRunner.Upload/         IUploader (unused: the TeraBox client uploads)
 tests/
-  GpuBenchRunner.Core.Tests/     xUnit tests (naming, config example, title matching)
+  GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
+publish.ps1                      builds the release zip
 ```
 
 ## Build and test
@@ -67,6 +72,15 @@ dotnet test GpuBenchRunner.sln
 dotnet run --project src/GpuBenchRunner.App
 ```
 
+The app asks for administrator rights (UAC) on every start: GPU-Z requires them, and the runner has to start,
+switch and close GPU-Z without a prompt per run.
+
+Build the release zip (runs the tests first):
+
+```powershell
+.\publish.ps1 -Version 0.1.0
+```
+
 ## Configuration
 
 The app reads `config/config.local.json` next to the exe if it exists, otherwise `config/config.example.json`.
@@ -80,7 +94,9 @@ Then edit exe paths and folders. Rebuild (or copy the file next to the exe) so i
 
 Per step: `exePath`, `args`, `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
-Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`) and `teraBox.clientExePath`.
+Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`), `stagingFolder` (empty =
+`%LocalAppData%\GpuBenchRunner\staging`) and `teraBox.clientExePath`. Exe paths and output folders picked in the
+form are saved to `config.local.json`; earlier card values are kept in `config/form-history.json` for autofill.
 
 ### Filename templates
 
