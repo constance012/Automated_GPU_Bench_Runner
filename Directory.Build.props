@@ -6,5 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Company>GpuBenchRunner</Company>
     <Product>GpuBenchRunner</Product>
+    <!-- Release version; publish.ps1 overrides it with -Version. -->
+    <Version>0.1.0</Version>
   </PropertyGroup>
 </Project>
