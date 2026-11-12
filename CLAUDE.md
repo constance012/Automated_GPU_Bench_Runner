@@ -60,7 +60,14 @@ dotnet test GpuBenchRunner.sln
 dotnet test tests/GpuBenchRunner.Core.Tests --filter "FullyQualifiedName~FileNameBuilderTests"
 dotnet test tests/GpuBenchRunner.Core.Tests --filter "FullyQualifiedName~FileNameBuilderTests.Empty_suffix_leaves_no_trailing_separator"
 dotnet run --project src/GpuBenchRunner.App
+.\publish.ps1 -Version 0.1.0        # tests, then artifacts\GpuBenchRunner-v0.1.0-win-x64.zip
 ```
+
+The app's manifest is `requireAdministrator` (GPU-Z needs admin), so every launch shows a UAC prompt the user must
+approve, and a non-elevated Claude session cannot type into or click the elevated window (UIPI). Screenshots of it
+still work. For a live test, ask the user to fill the form and press Start. Never put test settings in the user's
+`%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
+scratch folder holding a test `config.local.json` before launching the runner for a test.
 
 `Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
 warning breaks the build.
@@ -68,8 +75,10 @@ warning breaks the build.
 ## Architecture
 
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
-  window capture, and the step contract. Steps for each benchmark will live here under `Steps/`.
-- **GpuBenchRunner.App** (WinForms) owns the job, the cancellation token and the UI. `ApplicationHighDpiMode=PerMonitorV2`
+  window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
+  (`Monitoring/`) and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`).
+- **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
+  LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
 - **GpuBenchRunner.Upload** (`net8.0`) only exposes `IUploader`, unused for now: the TeraBox desktop client's folder
   backup does the upload and the app just starts the client (`teraBox.clientExePath`). No Playwright/web upload.
@@ -77,11 +86,15 @@ warning breaks the build.
 
 ### Step lifecycle
 
-Every benchmark implements `IBenchmarkStep`: `Launch → WaitReady → Start → WaitDone → Capture → Close`. The runner
-must always call `CloseAsync`, including after failure or cancel. Steps register child processes with
-`StepContext.TrackProcess` so Cancel and the temperature watchdog can call `KillTrackedProcesses()` (kills whole
-process trees). `StepContext.OutputPath` is computed from the step's config and the card, so steps never build
-file names themselves.
+Every benchmark implements `IBenchmarkStep`: `Launch → WaitReady → Start → WaitDone → Capture → Close`.
+`JobRunner` runs the checked steps in order, always calls `CloseAsync` (with its own timeout, even after cancel)
+and then `KillTrackedProcesses()`. Steps start their tool with `StepProcess.Start` (tracked as the main process)
+and set `StepContext.MainWindow`; long waits go through `WaitWatchingAsync`, which calls `ThrowIfCrashed()` every
+second (process exited, window gone, WerFault for the PID, or window hung past `windowTimeoutSeconds`). A
+`StepCrashedException` or any error fails the job; `JobRunner.Abort(reason)` (Cancel, watchdog) aborts it; either way
+the remaining steps are skipped and nothing is moved. `StepContext.OutputPath` is the staging path and `FinalPath`
+the synced one, both computed from the config and card, so steps never build file names themselves. Every tracked
+process is also put in a kill-on-close job object (`ChildProcessGuard`) so the tools die if the runner crashes.
 
 ### Naming
 
@@ -95,8 +108,13 @@ rest) keeping spaces and case (`GTX 750`). Unknown tokens or unbalanced braces t
 
 ### Config
 
-`config/config.example.json` is committed; `config/config.local.json` is gitignored and wins when present
-(`ConfigLoader.ResolvePath`). Both are copied next to the exe under `config/` by the App csproj, and the example
+`config/config.example.json` is committed, ships next to the exe and holds the defaults. This PC's settings live in
+`AppPaths.UserDataDir` (`%LocalAppData%\GpuBenchRunner`, overridable with `GPUBENCHRUNNER_DATA_DIR`):
+`config.local.json`, laid over the example by `ConfigLoader.Load(exampleDir, localDir)` (objects merge by key,
+`steps` merge by `id`), `form-history.json`, and the default `staging` folder. `AppPaths.MigrateUserFiles` moves
+files an older runner left next to the exe, never overwriting. The form writes single keys into
+the local file (`SetLocalStepValue` / `SetLocalValue`), never a full snapshot, so example changes still reach
+existing installs. The App csproj copies only the example next to the exe under `config/`, and the example
 is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
 four spec output paths — update those tests when changing the example. JSON is camelCase with string enums, and
 comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
@@ -107,15 +125,21 @@ comments/trailing commas are allowed. `steps` is an ordered list (order = run or
 `WindowFinder` enumerates visible top-level windows and matches titles via `WindowTitleMatcher`
 (`Contains`/`Equals`/`Regex`, case-insensitive). `WindowCapture` restores the window, forces it to the foreground
 (`SetForegroundWindow`, falling back to `AttachThreadInput`), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
-resize border), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must run
-windowed and unobscured. An existing file is deleted before saving so the extension is always lowercase `.png`
+resize border), clips to the monitor's work area (`ClipToWorkArea`: no taskbar or off-screen strip for
+screen-sized windows), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must
+run windowed and unobscured; a borderless window the size of the screen (e.g. FurMark `--title-bar 0`) captures a
+stale frame, so don't use that. An existing file is deleted before saving so the extension is always lowercase `.png`
 (Windows keeps the old name's case on overwrite). Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
 
 ## Benchmark specifics (from the spec)
 
 - GPU-Z: `-dump file.xml` pre-fills model/VRAM (brand always typed; subvendor ignored); capture only the Graphics
-  Card tab of the discrete card (switch away from an iGPU).
-- FurMark 2: `furmark.exe --demo furmark-gl --width 1280 --height 720` — no `--max-time`, no benchmark preset; our own
+  Card tab of the discrete card (switch away from an iGPU). The dump's `businterface` ("PCIe x16 3.0 @ x8 3.0") gives
+  supported vs current lane width (`PcieLink`); fewer lanes than supported → console warning and the suffix gets
+  `x8` (`PcieLink.ApplyToSuffix`). PCIe versions are ignored (cards idle at a lower version). Detection runs at
+  startup when GPU-Z's path is set, or when that path is first chosen.
+- FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
+  (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
 - OCCT 17.1.10: no CLI without an Enterprise license → FlaUI GUI automation, window-relative clicks + Windows OCR as
   fallback. Free version shows a support pop-up with a countdown before its START enables. Done = "Schedule
@@ -129,18 +153,21 @@ windowed and unobscured. An existing file is deleted before saving so the extens
 - Staging: steps capture into a staging folder outside the synced master folder (`stagingFolder`, default
   `%LocalAppData%\GpuBenchRunner\staging`). The runner moves the PNGs to their final paths only after every checked
   step finishes; a crash, watchdog abort or Cancel moves nothing. The next job clears staging.
+- GPU-Z dump: `<gpuz_dump><card>` with `cardname`, `vendor`, `memtype`, `memsize`; a card is integrated when its
+  `memtype` has no GDDR/HBM. FurMark's render window title starts at "0 FPS"; the timer starts at a frame rate > 0.
 
 ## Releases
 
 One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
-(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/`, never
-`config.local.json`. `publish.ps1` (to be written in M1) runs the tests and builds the zip; the user tests that exact
+(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/config.example.json`; the
+user's settings are in `%LocalAppData%`, never in the zip. `publish.ps1` runs the tests and builds the zip; the user tests that exact
 zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, TeraBox cookies/tokens/Playwright
-profiles (`.playwright-profile/`). `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, TeraBox
+cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
+small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.

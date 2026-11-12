@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!-- Hand-made in GPU-Z 2.69's -dump format (not a real machine's dump): one discrete card. -->
+<gpuz_dump>
+  <version>2.69.0</version>
+  <card>
+    <location>1:0:0</location>
+    <cardname>NVIDIA GeForce GTX 750</cardname>
+    <vendor>NVIDIA</vendor>
+    <vendorid>10DE</vendorid>
+    <gpuname>GM107</gpuname>
+    <subvendor>Galax</subvendor>
+    <memtype>GDDR5</memtype>
+    <memvendor>Samsung</memvendor>
+    <membuswidth>128</membuswidth>
+    <memsize>1024</memsize>
+    <businterface>PCIe x16 3.0 @ x16 1.1</businterface>
+  </card>
+</gpuz_dump>

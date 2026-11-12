@@ -30,6 +30,27 @@ public static class WindowCapture
         return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
     }
 
+    /// <summary>
+    /// The usable area (screen minus taskbar) of the monitor the window is mostly on, or null if unknown.
+    /// </summary>
+    public static Rectangle? GetWorkArea(IntPtr hWnd)
+    {
+        var monitor = NativeMethods.MonitorFromWindow(hWnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+        var info = new NativeMethods.MONITORINFO { cbSize = Marshal.SizeOf<NativeMethods.MONITORINFO>() };
+        if (monitor == IntPtr.Zero || !NativeMethods.GetMonitorInfo(monitor, ref info))
+            return null;
+        var w = info.rcWork;
+        return Rectangle.FromLTRB(w.Left, w.Top, w.Right, w.Bottom);
+    }
+
+    /// <summary>
+    /// Cuts the parts of a window that hang off its monitor's usable area. A window as large as the screen (FurMark
+    /// or Heaven at 1920x1080 on a 1080p monitor) would otherwise capture the taskbar over its bottom edge and a
+    /// black strip where its title bar sits above the screen.
+    /// </summary>
+    internal static Rectangle ClipToWorkArea(Rectangle window, Rectangle? workArea) =>
+        workArea is { } area ? Rectangle.Intersect(window, area) : window;
+
     /// <summary>Restores a minimized window and tries hard to make it the foreground window.</summary>
     public static bool BringToFront(IntPtr hWnd)
     {
@@ -65,9 +86,9 @@ public static class WindowCapture
         if (!NativeMethods.IsWindow(hWnd))
             throw new InvalidOperationException($"Window 0x{hWnd:X} no longer exists.");
 
-        var bounds = GetVisibleBounds(hWnd);
+        var bounds = ClipToWorkArea(GetVisibleBounds(hWnd), GetWorkArea(hWnd));
         if (bounds.Width <= 0 || bounds.Height <= 0)
-            throw new InvalidOperationException($"Window 0x{hWnd:X} has empty bounds {bounds}.");
+            throw new InvalidOperationException($"Window 0x{hWnd:X} has no visible area on its monitor.");
 
         var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         try

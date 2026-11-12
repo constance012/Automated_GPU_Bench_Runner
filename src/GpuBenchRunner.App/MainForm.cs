@@ -1,57 +1,662 @@
+using GpuBenchRunner.App.Hardware;
 using GpuBenchRunner.Core.Config;
+using GpuBenchRunner.Core.GpuZ;
+using GpuBenchRunner.Core.Jobs;
+using GpuBenchRunner.Core.Monitoring;
+using GpuBenchRunner.Core.Naming;
+using GpuBenchRunner.Core.Steps;
 
 namespace GpuBenchRunner.App;
 
 /// <summary>
-/// Placeholder shell for milestone M0: loads the config and lists the steps.
-/// The job form, step runner, countdown and Cancel arrive in M1.
+/// The job form: card fields with autofill, one row per step (executable and output folder pickers), live GPU
+/// temperature, a read-only console, a countdown, and Start / Cancel.
 /// </summary>
 internal sealed class MainForm : Form
 {
-    private readonly TextBox _log;
+    private static readonly string[] ImplementedSteps = ["gpuz", "furmark"];
+
+    private readonly string _userDir = AppPaths.UserDataDir;
+    private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
+    private readonly Progress<JobEvent> _events;
+    private readonly CancellationTokenSource _appClosing = new();
+
+    private readonly ComboBox _brand = CardField();
+    private readonly ComboBox _model = CardField();
+    private readonly ComboBox _variant = CardField();
+    private readonly ComboBox _suffix = CardField();
+    private readonly Button _detect = new() { Text = "Detect with GPU-Z", AutoSize = true };
+    private readonly Label _detected = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+    private readonly Label _temperature = new() { AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold), Text = "GPU — °C" };
+    private readonly Label _temperatureNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = "Reading temperature…" };
+    private readonly TextBox _teraBoxPath = new() { Dock = DockStyle.Fill };
+    private readonly Button _teraBoxBrowse = new() { Text = "Browse…", AutoSize = true };
+    private readonly Label _countdown = new() { AutoSize = true, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Anchor = AnchorStyles.Left };
+    private readonly Label _problems = new() { AutoSize = true, ForeColor = Color.Firebrick, Anchor = AnchorStyles.Left };
+    private readonly Button _start = new() { Text = "Start", Width = 110, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
+    private readonly Button _cancel = new() { Text = "Cancel", Width = 110, Height = 34, Enabled = false };
+    private readonly List<StepRow> _rows = [];
+    private readonly ToolTip _toolTip = new();
+    private readonly CheckBox _furMarkVsync = new() { Text = "FurMark VSync", AutoSize = true };
+
+    private AppConfig _config = new();
+    private FormHistory _history = new();
+    private GpuZCard? _dumpCard;
+    private string? _autoSuffix;
+    private LibreHardwareMonitorSource? _temperatureSource;
+    private TemperatureWatchdog? _watchdog;
+    private JobRunner? _runner;
+    private bool _closeAfterJob;
 
     public MainForm()
     {
-        Text = "GpuBenchRunner";
-        Width = 800;
-        Height = 500;
+        Text = $"GpuBenchRunner {AppInfo.Version}";
+        Width = 1250;
+        Height = 860;
+        MinimumSize = new Size(1000, 700);
         StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = new Font("Segoe UI", 9f);
 
-        _log = new TextBox
+        _events = new Progress<JobEvent>(OnJobEvent);
+
+        if (!LoadConfig())
         {
-            Dock = DockStyle.Fill,
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
-            Font = new Font(FontFamily.GenericMonospace, 9f),
-        };
-        Controls.Add(_log);
+            Controls.Add(_console);
+            return;
+        }
 
-        Load += (_, _) => ShowConfig();
+        BuildLayout();
+        WireEvents();
+        RefreshTargets();
+
+        Load += async (_, _) => await OnLoadedAsync();
+        FormClosing += OnFormClosing;
     }
 
-    private void ShowConfig()
+    private static ComboBox CardField() => new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDown,
+        AutoCompleteMode = AutoCompleteMode.SuggestAppend,
+        AutoCompleteSource = AutoCompleteSource.ListItems,
+        Width = 220,
+    };
+
+    // ---------------------------------------------------------------- layout
+
+    private void BuildLayout()
+    {
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        root.Controls.Add(BuildTop(), 0, 0);
+        root.Controls.Add(BuildSteps(), 0, 1);
+
+        var consoleBox = new GroupBox { Text = "Console", Dock = DockStyle.Fill, Padding = new Padding(6) };
+        consoleBox.Controls.Add(_console);
+        root.Controls.Add(consoleBox, 0, 2);
+
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        bottom.Controls.AddRange([_start, _cancel, _countdown, _problems]);
+        _countdown.Margin = new Padding(16, 8, 16, 0);
+        _problems.Margin = new Padding(8, 10, 0, 0);
+        root.Controls.Add(bottom, 0, 3);
+
+        Controls.Add(root);
+    }
+
+    private Control BuildTop()
+    {
+        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2 };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        var card = new GroupBox { Text = "Card", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
+        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
+        AddField(fields, 0, 0, "Brand", _brand);
+        AddField(fields, 0, 2, "Model", _model);
+        AddField(fields, 1, 0, "Variant", _variant);
+        AddField(fields, 1, 2, "Suffix", _suffix);
+        var detectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        detectRow.Controls.AddRange([_detect, _detected]);
+        _detected.Margin = new Padding(8, 8, 0, 0);
+        fields.Controls.Add(detectRow, 0, 2);
+        fields.SetColumnSpan(detectRow, 4);
+        card.Controls.Add(fields);
+        top.Controls.Add(card, 0, 0);
+
+        var gpu = new GroupBox { Text = "GPU temperature", AutoSize = true, Padding = new Padding(10), MinimumSize = new Size(300, 0) };
+        var temp = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        temp.Controls.AddRange([_temperature, _temperatureNote]);
+        gpu.Controls.Add(temp);
+        top.Controls.Add(gpu, 1, 0);
+        return top;
+    }
+
+    private static void AddField(TableLayoutPanel table, int row, int column, string label, Control field)
+    {
+        table.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 6, 3) }, column, row);
+        table.Controls.Add(field, column + 1, row);
+    }
+
+    private Control BuildSteps()
+    {
+        var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 7 };
+        // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
+        // a long card name never resizes the table.
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+
+        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "Saves into", "State"];
+        for (var i = 0; i < headers.Length; i++)
+            table.Controls.Add(new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) }, i, 0);
+
+        var rowIndex = 1;
+        foreach (var step in _config.Steps)
+        {
+            var implemented = ImplementedSteps.Contains(step.Id, StringComparer.OrdinalIgnoreCase);
+            var row = new StepRow(step, implemented, "Coming in M2");
+            row.AddTo(table, rowIndex++);
+            _rows.Add(row);
+
+            if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
+                AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
+
+            row.UpdateEnabled(jobRunning: false);
+        }
+
+        table.Controls.Add(new Label { Text = "TeraBox client", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
+        _teraBoxPath.Text = _config.TeraBox.ClientExePath;
+        table.Controls.Add(_teraBoxPath, 1, rowIndex);
+        table.Controls.Add(_teraBoxBrowse, 2, rowIndex);
+        var teraBoxNote = new Label { Text = "Started on launch from M3; its folder backup uploads the synced folders.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+        table.Controls.Add(teraBoxNote, 3, rowIndex);
+        table.SetColumnSpan(teraBoxNote, 4);
+
+        box.Controls.Add(table);
+        return box;
+    }
+
+    /// <summary>A step's options on their own line under its row (FurMark's VSync now, Heaven's settings in M2).</summary>
+    private static void AddOptionsRow(TableLayoutPanel table, int rowIndex, Control options)
+    {
+        table.Controls.Add(options, 1, rowIndex);
+        table.SetColumnSpan(options, 6);
+    }
+
+    private Control BuildFurMarkOptions(StepConfig furmark)
+    {
+        _furMarkVsync.Checked = furmark.Vsync;
+        var note = new Label
+        {
+            Text = "Caps FurMark at the monitor's refresh rate (60 FPS on the bench). Leave off so fast GPUs reach full load.",
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Margin = new Padding(6, 6, 0, 0),
+        };
+        var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        panel.Controls.AddRange([_furMarkVsync, note]);
+
+        _furMarkVsync.CheckedChanged += (_, _) =>
+        {
+            furmark.Vsync = _furMarkVsync.Checked;
+            var on = furmark.Vsync;
+            SaveLocal($"FurMark VSync {(on ? "on" : "off")}.", () => ConfigLoader.SetLocalStepValue(_userDir, furmark.Id, "vsync", on));
+        };
+        return panel;
+    }
+
+    // ---------------------------------------------------------------- events
+
+    private void WireEvents()
+    {
+        foreach (var field in new[] { _brand, _model, _variant, _suffix })
+            field.TextChanged += (_, _) => RefreshTargets();
+
+        foreach (var row in _rows)
+        {
+            row.Check.CheckedChanged += (_, _) =>
+            {
+                row.UpdateEnabled(_runner is not null);
+                RefreshTargets();
+            };
+            row.ExePath.Leave += (_, _) => SaveStepSettings(row);
+            row.Folder.Leave += (_, _) => SaveStepSettings(row);
+            row.BrowseExe.Click += (_, _) => BrowseExe(row.ExePath, $"Choose the {row.Config.DisplayName} executable", () => SaveStepSettings(row));
+            row.BrowseFolder.Click += (_, _) => BrowseFolder(row);
+        }
+
+        _teraBoxPath.Leave += (_, _) => SaveTeraBoxPath();
+        _teraBoxBrowse.Click += (_, _) => BrowseExe(_teraBoxPath, "Choose the TeraBox client executable", SaveTeraBoxPath);
+        _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
+        _start.Click += async (_, _) => await StartJobAsync();
+        _cancel.Click += (_, _) => _runner?.Abort("Cancelled by the operator.");
+    }
+
+    private async Task OnLoadedAsync()
+    {
+        _console.Write(ConsoleLevel.Info, "app", $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)}.");
+        if (!AppInfo.IsElevated)
+            _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
+
+        StartTemperatureMonitor();
+
+        if (File.Exists(_config.GetStep("gpuz")?.ExePath))
+            await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
+        else
+            _console.Write(ConsoleLevel.Warning, "app", "Choose GPU-Z's executable to detect the card.");
+    }
+
+    private void OnJobEvent(JobEvent e)
+    {
+        switch (e)
+        {
+            case ConsoleEvent line:
+                _console.Write(line);
+                break;
+            case TimerEvent timer:
+                var name = _config.GetStep(timer.StepId)?.DisplayName ?? timer.StepId;
+                _countdown.Text = timer.Remaining > TimeSpan.Zero ? $"{name}: {timer.Remaining:mm\\:ss} left" : string.Empty;
+                break;
+            case StepStateEvent state:
+                _rows.FirstOrDefault(r => r.Config.Id == state.StepId)?.SetState(state.State);
+                break;
+            case TemperatureEvent temperature:
+                ShowTemperature(temperature);
+                break;
+        }
+    }
+
+    private void ShowTemperature(TemperatureEvent e)
+    {
+        var gpuName = _temperatureSource?.GpuName;
+        _temperature.Text = e.Celsius is { } c ? $"GPU {c:0} °C" : "GPU — °C";
+        switch (e.Level)
+        {
+            case TemperatureLevel.Warning:
+            case TemperatureLevel.Critical:
+                _temperature.ForeColor = Color.White;
+                _temperature.BackColor = Color.Firebrick;
+                _temperatureNote.ForeColor = Color.Firebrick;
+                _temperatureNote.Text = $"HIGH TEMPERATURE (warning above {_config.Watchdog.WarnTemperatureC} °C, abort above {_config.Watchdog.MaxTemperatureC} °C)";
+                break;
+            case TemperatureLevel.Normal:
+                _temperature.ForeColor = Color.ForestGreen;
+                _temperature.BackColor = Color.Transparent;
+                _temperatureNote.ForeColor = SystemColors.GrayText;
+                _temperatureNote.Text = gpuName ?? "GPU";
+                break;
+            default:
+                _temperature.ForeColor = SystemColors.GrayText;
+                _temperature.BackColor = Color.Transparent;
+                _temperatureNote.ForeColor = SystemColors.GrayText;
+                _temperatureNote.Text = _config.Watchdog.Enabled ? "No temperature sensor found." : "Watchdog disabled in config.";
+                break;
+        }
+    }
+
+    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_runner is not null)
+        {
+            e.Cancel = true;
+            var answer = MessageBox.Show(this, "A job is running. Abort it and close?", "GpuBenchRunner",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (answer == DialogResult.Yes)
+            {
+                _closeAfterJob = true;
+                _runner.Abort("The app is closing.");
+            }
+
+            return;
+        }
+
+        SaveHistory();
+        _appClosing.Cancel();
+        _temperatureSource?.Dispose();
+    }
+
+    // ---------------------------------------------------------------- config
+
+    private bool LoadConfig()
     {
         try
         {
-            var (config, path) = ConfigLoader.Load();
-            Append($"Config: {path}");
-            foreach (var step in config.Steps)
-                Append($"  [{(step.Enabled ? 'x' : ' ')}] {step.DisplayName,-16} -> {step.LocalFolder}");
+            // Settings from an older runner kept them next to the exe; move them to %LocalAppData% once.
+            foreach (var moved in AppPaths.MigrateUserFiles(AppPaths.ExampleConfigDir, _userDir))
+                _console.Write(ConsoleLevel.Info, "app", $"Moved {moved} from the runner folder to {_userDir}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not move old settings to {_userDir}: {ex.Message}");
+        }
 
-            var errors = config.Validate();
-            Append(errors.Count == 0 ? "Config OK." : "Config problems:");
-            foreach (var error in errors)
-                Append("  - " + error);
-
-            Append("");
-            Append("Step execution is not implemented yet (milestone M1: GPU-Z and FurMark 2).");
+        try
+        {
+            var (config, path) = ConfigLoader.Load(AppPaths.ExampleConfigDir, _userDir);
+            _config = config;
+            _history = FormHistory.Load(_userDir);
+            FillHistory();
+            _console.Write(ConsoleLevel.Info, "app", $"Config: {path}");
+            foreach (var error in _config.Validate())
+                _console.Write(ConsoleLevel.Warning, "app", "Config: " + error);
+            return true;
         }
         catch (Exception ex)
         {
-            Append("Could not load config: " + ex.Message);
+            _console.Write(ConsoleLevel.Error, "app", $"Could not load the config: {ex.Message}");
+            return false;
         }
     }
 
-    private void Append(string line) => _log.AppendText(line + Environment.NewLine);
+    private void FillHistory()
+    {
+        Fill(_brand, _history.Brands);
+        Fill(_model, _history.Models);
+        Fill(_variant, _history.Variants);
+        Fill(_suffix, _history.Suffixes);
+
+        static void Fill(ComboBox box, List<string> values)
+        {
+            var text = box.Text;
+            box.Items.Clear();
+            box.Items.AddRange([.. values]);
+            box.Text = text;
+        }
+    }
+
+    private void SaveHistory()
+    {
+        FormHistory.Remember(_history.Brands, _brand.Text);
+        FormHistory.Remember(_history.Models, _model.Text);
+        FormHistory.Remember(_history.Variants, _variant.Text);
+        FormHistory.Remember(_history.Suffixes, _suffix.Text);
+        try
+        {
+            _history.Save(_userDir);
+            FillHistory();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not save the form history: {ex.Message}");
+        }
+    }
+
+    private void SaveStepSettings(StepRow row)
+    {
+        var exe = row.ExePath.Text.Trim();
+        var folder = row.Folder.Text.Trim();
+        if (exe == row.Config.ExePath && folder == row.Config.LocalFolder)
+            return;
+
+        var id = row.Config.Id;
+        SaveLocal($"{row.Config.DisplayName} settings saved.", () =>
+        {
+            ConfigLoader.SetLocalStepValue(_userDir, id, "exePath", exe);
+            return ConfigLoader.SetLocalStepValue(_userDir, id, "localFolder", folder);
+        });
+        var exeChanged = exe != row.Config.ExePath;
+        row.Config.ExePath = exe;
+        row.Config.LocalFolder = folder;
+        RefreshTargets();
+
+        // First launch: GPU-Z's path was not set at startup, so detect the card (model, PCIe lanes) once it is.
+        if (exeChanged && id == "gpuz" && _dumpCard is null && _runner is null && File.Exists(exe))
+            _ = DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
+    }
+
+    private void SaveTeraBoxPath()
+    {
+        var path = _teraBoxPath.Text.Trim();
+        if (path == _config.TeraBox.ClientExePath)
+            return;
+        _config.TeraBox.ClientExePath = path;
+        SaveLocal("TeraBox client path saved.", () => ConfigLoader.SetLocalValue(_userDir, ["teraBox", "clientExePath"], path));
+    }
+
+    /// <summary>Writes one change to config.local.json, which only holds what this PC sets in the form.</summary>
+    private void SaveLocal(string message, Func<string> write)
+    {
+        try
+        {
+            var path = write();
+            _console.Write(ConsoleLevel.Info, "app", $"{message} ({path})");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _console.Write(ConsoleLevel.Error, "app", $"Could not save {ConfigLoader.LocalFileName}: {ex.Message}");
+        }
+    }
+
+    private void BrowseExe(TextBox target, string title, Action save)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = title,
+            Filter = "Programs (*.exe)|*.exe",
+            CheckFileExists = true,
+        };
+        var current = target.Text.Trim();
+        if (File.Exists(current))
+        {
+            dialog.InitialDirectory = Path.GetDirectoryName(current);
+            dialog.FileName = Path.GetFileName(current);
+        }
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+        target.Text = dialog.FileName;
+        save();
+    }
+
+    private void BrowseFolder(StepRow row)
+    {
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = $"Choose the synced folder for {row.Config.DisplayName}. The {(row.Config.SubfolderTemplate.Contains("brand", StringComparison.OrdinalIgnoreCase) ? "brand" : "model")} subfolder is added automatically.",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true,
+        };
+        if (Directory.Exists(row.Folder.Text.Trim()))
+            dialog.InitialDirectory = row.Folder.Text.Trim();
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+        row.Folder.Text = dialog.SelectedPath;
+        SaveStepSettings(row);
+    }
+
+    // ---------------------------------------------------------------- card and validation
+
+    private CardInfo CurrentCard() => new(_brand.Text.Trim(), _model.Text.Trim(), _variant.Text.Trim(), _suffix.Text.Trim());
+
+    private List<string> CheckedStepIds() => _rows.Where(r => r.IsChecked).Select(r => r.Config.Id).ToList();
+
+    private void RefreshTargets()
+    {
+        var card = CurrentCard();
+        foreach (var row in _rows)
+        {
+            if (!row.Implemented)
+                continue;
+            try
+            {
+                row.SetTarget(string.IsNullOrWhiteSpace(card.Brand) || string.IsNullOrWhiteSpace(card.Model)
+                    ? "—"
+                    : row.Config.BuildRelativeOutputPath(card), _toolTip);
+            }
+            catch (Exception ex) when (ex is FileNameTemplateException or ArgumentException)
+            {
+                row.SetTarget(ex.Message, _toolTip);
+            }
+        }
+
+        var problems = JobValidator.Validate(_config, card, CheckedStepIds());
+        _problems.Text = problems.Count == 0 ? string.Empty : problems[0] + (problems.Count > 1 ? $" (+{problems.Count - 1} more)" : string.Empty);
+        _start.Enabled = _runner is null && problems.Count == 0;
+    }
+
+    private async Task DetectCardAsync(bool fillModel)
+    {
+        var exe = _config.GetStep("gpuz")?.ExePath;
+        if (!File.Exists(exe))
+        {
+            _console.Write(ConsoleLevel.Warning, "gpuz", "GPU-Z's executable is not set; cannot detect the card.");
+            return;
+        }
+
+        _detect.Enabled = false;
+        _detected.Text = "Reading GPU-Z dump…";
+        try
+        {
+            var dumpPath = Path.Combine(Path.GetTempPath(), "GpuBenchRunner", "gpuz_dump.xml");
+            var cards = await GpuZDump.RunAsync(exe, dumpPath, TimeSpan.FromSeconds(60), _appClosing.Token);
+            _dumpCard = GpuZDump.PickDiscrete(cards);
+            if (_dumpCard is null)
+            {
+                _detected.Text = "GPU-Z found no card.";
+                _console.Write(ConsoleLevel.Warning, "gpuz", "The GPU-Z dump lists no card.");
+                return;
+            }
+
+            foreach (var skipped in cards.Where(c => c != _dumpCard))
+                _console.Write(ConsoleLevel.Info, "gpuz", $"Ignoring {(skipped.IsIntegrated ? "integrated GPU" : "other GPU")}: {skipped.Name}.");
+
+            var lanes = _dumpCard.PcieLink is { } link ? $" · PCIe x{link.CurrentWidth} of x{link.SupportedWidth}" : string.Empty;
+            _detected.Text = $"{_dumpCard.Name} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
+            _console.Write(ConsoleLevel.Success, "gpuz", $"Detected {_dumpCard.Name}, {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}.");
+            if (fillModel)
+                _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
+            CheckPcieLink(_dumpCard);
+            if (_temperatureSource is not null)
+                _temperatureSource.PreferredGpuName = _dumpCard.Name;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _detected.Text = "Detection failed.";
+            _console.Write(ConsoleLevel.Error, "gpuz", $"GPU-Z dump failed: {ex.Message}");
+        }
+        finally
+        {
+            _detect.Enabled = _runner is null;
+        }
+    }
+
+    /// <summary>
+    /// Warns when the card runs on fewer PCIe lanes than it supports (x16 card at x8, x4, x1) and puts the width in
+    /// the suffix. PCIe versions are ignored: cards drop to a lower version at idle.
+    /// </summary>
+    private void CheckPcieLink(GpuZCard card)
+    {
+        var link = card.PcieLink;
+        if (link is null)
+        {
+            _console.Write(ConsoleLevel.Info, "gpuz", $"Bus interface not reported as PCIe (\"{card.BusInterface}\"); lane check skipped.");
+        }
+        else if (link.IsNarrowed)
+        {
+            _console.Write(ConsoleLevel.Warning, "gpuz",
+                $"The card runs at PCIe x{link.CurrentWidth} but supports x{link.SupportedWidth} ({card.BusInterface}). " +
+                "Check the slot, riser and seating. Suffix set to include " + link.Suffix + ".");
+        }
+        else
+        {
+            _console.Write(ConsoleLevel.Info, "gpuz", $"PCIe link at full width: x{link.CurrentWidth} ({card.BusInterface}).");
+        }
+
+        _suffix.Text = PcieLink.ApplyToSuffix(_suffix.Text, link, _autoSuffix);
+        _autoSuffix = link is { IsNarrowed: true } ? link.Suffix : null;
+    }
+
+    // ---------------------------------------------------------------- temperature
+
+    private void StartTemperatureMonitor()
+    {
+        _temperatureSource = new LibreHardwareMonitorSource { PreferredGpuName = _dumpCard?.Name };
+        _watchdog = new TemperatureWatchdog(_temperatureSource, _config.Watchdog, _events);
+        var watchdog = _watchdog;
+        _ = Task.Run(() => watchdog.RunAsync(_appClosing.Token));
+    }
+
+    // ---------------------------------------------------------------- job
+
+    private async Task StartJobAsync()
+    {
+        var card = CurrentCard();
+        var stepIds = CheckedStepIds();
+        var problems = JobValidator.Validate(_config, card, stepIds);
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems)
+                _console.Write(ConsoleLevel.Error, "app", problem);
+            return;
+        }
+
+        SaveHistory();
+        foreach (var row in _rows)
+            row.SetState(StepState.Pending);
+
+        var planned = _rows.Where(r => r.IsChecked)
+            .Select(r => new PlannedStep(CreateStep(r.Config.Id), r.Config))
+            .ToList();
+        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events);
+        _runner = runner;
+        SetRunning(true);
+        _watchdog?.SetJob(runner.Abort);
+
+        try
+        {
+            var result = await Task.Run(() => runner.RunAsync());
+            _countdown.Text = string.Empty;
+            _countdown.ForeColor = result.Outcome == JobOutcome.Passed ? Color.ForestGreen : Color.Firebrick;
+            _countdown.Text = result.Outcome switch
+            {
+                JobOutcome.Passed => $"Passed: {result.SavedFiles.Count} screenshot(s) saved.",
+                JobOutcome.Aborted => "Aborted: nothing saved to the synced folder.",
+                _ => "Failed: nothing saved to the synced folder.",
+            };
+        }
+        catch (Exception ex)
+        {
+            _console.Write(ConsoleLevel.Error, "app", $"The runner stopped unexpectedly: {ex.Message}");
+        }
+        finally
+        {
+            _watchdog?.SetJob(null);
+            _runner = null;
+            SetRunning(false);
+            if (_closeAfterJob)
+                Close();
+        }
+    }
+
+    private IBenchmarkStep CreateStep(string id) => id switch
+    {
+        "gpuz" => new GpuZStep(_dumpCard?.Name),
+        "furmark" => new FurMarkStep(),
+        _ => throw new NotSupportedException($"Step '{id}' is not implemented yet."),
+    };
+
+    private void SetRunning(bool running)
+    {
+        _cancel.Enabled = running;
+        _detect.Enabled = !running;
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse })
+            field.Enabled = !running;
+        foreach (var row in _rows)
+            row.UpdateEnabled(running);
+
+        if (running)
+            _countdown.ForeColor = SystemColors.ControlText;
+        RefreshTargets();
+    }
 }

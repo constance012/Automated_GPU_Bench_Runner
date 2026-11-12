@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!-- Hand-made: a laptop-style machine where GPU-Z lists the Intel iGPU before the discrete card. -->
+<gpuz_dump>
+  <version>2.69.0</version>
+  <card>
+    <location>0:2:0</location>
+    <cardname>Intel UHD Graphics 770</cardname>
+    <vendor>Intel</vendor>
+    <vendorid>8086</vendorid>
+    <memtype>System Shared</memtype>
+    <memsize>0</memsize>
+  </card>
+  <card>
+    <location>1:0:0</location>
+    <cardname>NVIDIA GeForce RTX 3060 Ti</cardname>
+    <vendor>NVIDIA</vendor>
+    <vendorid>10DE</vendorid>
+    <memtype>GDDR6</memtype>
+    <memsize>8192</memsize>
+    <businterface>PCIe x16 4.0 @ x8 4.0</businterface>
+  </card>
+</gpuz_dump>

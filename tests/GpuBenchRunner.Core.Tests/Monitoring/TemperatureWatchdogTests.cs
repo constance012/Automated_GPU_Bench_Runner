@@ -1,0 +1,93 @@
+using GpuBenchRunner.Core.Config;
+using GpuBenchRunner.Core.Jobs;
+using GpuBenchRunner.Core.Monitoring;
+
+namespace GpuBenchRunner.Core.Tests.Monitoring;
+
+public class TemperatureWatchdogTests
+{
+    private static readonly WatchdogConfig Config = new() { WarnTemperatureC = 85, MaxTemperatureC = 95 };
+
+    [Theory]
+    [InlineData(null, TemperatureLevel.Unknown)]
+    [InlineData(60f, TemperatureLevel.Normal)]
+    [InlineData(85f, TemperatureLevel.Normal)]
+    [InlineData(85.5f, TemperatureLevel.Warning)]
+    [InlineData(95f, TemperatureLevel.Warning)]
+    [InlineData(95.5f, TemperatureLevel.Critical)]
+    public void Classify_uses_the_warning_and_abort_limits(float? celsius, TemperatureLevel expected)
+    {
+        Assert.Equal(expected, TemperatureWatchdog.Classify(celsius, Config));
+    }
+
+    [Fact]
+    public void Above_the_limit_aborts_the_running_job_once()
+    {
+        var source = new FakeSource(97);
+        var watchdog = new TemperatureWatchdog(source, Config);
+        var reasons = new List<string>();
+        watchdog.SetJob(reasons.Add);
+
+        watchdog.Check();
+        watchdog.Check();
+
+        var reason = Assert.Single(reasons);
+        Assert.Contains("97 °C", reason);
+        Assert.Contains("95 °C", reason);
+    }
+
+    [Fact]
+    public void Warning_range_reports_but_does_not_abort()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(90), Config, new SyncProgress(events));
+        var aborted = false;
+        watchdog.SetJob(_ => aborted = true);
+
+        watchdog.Check();
+        watchdog.Check();
+
+        Assert.False(aborted);
+        Assert.Equal(2, events.OfType<TemperatureEvent>().Count(e => e.Level == TemperatureLevel.Warning));
+        Assert.Single(events.OfType<ConsoleEvent>(), e => e.Level == ConsoleLevel.Warning);
+    }
+
+    [Fact]
+    public void No_job_means_no_abort_but_the_reading_is_still_reported()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(99), Config, new SyncProgress(events));
+
+        Assert.Equal(TemperatureLevel.Critical, watchdog.Check());
+        Assert.Empty(events.OfType<ConsoleEvent>());
+        Assert.Single(events.OfType<TemperatureEvent>());
+    }
+
+    [Fact]
+    public void A_failing_sensor_is_logged_not_thrown()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(null) { Throws = true }, Config, new SyncProgress(events));
+
+        Assert.Equal(TemperatureLevel.Unknown, watchdog.Check());
+        Assert.Contains(events.OfType<ConsoleEvent>(), e => e.Message.Contains("Could not read"));
+    }
+
+    private sealed class FakeSource(float? celsius) : ITemperatureSource
+    {
+        public bool Throws { get; init; }
+
+        public string? GpuName => "Fake GPU";
+
+        public float? ReadCelsius() => Throws ? throw new InvalidOperationException("sensor gone") : celsius;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class SyncProgress(List<JobEvent> sink) : IProgress<JobEvent>
+    {
+        public void Report(JobEvent value) => sink.Add(value);
+    }
+}

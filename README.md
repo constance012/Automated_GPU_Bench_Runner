@@ -13,8 +13,8 @@ client's folder backup uploads them.
 
 | # | App | How it runs | Example output |
 |---|-----|-------------|----------------|
-| 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM, then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
-| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1280 --height 720`, our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
+| 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
+| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
 | 3 | OCCT | VRAM test at 100 % for 10 min via GUI automation (FlaUI, coordinate + OCR fallback), crop of the GPU and results side | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed), F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client on launch | — |
@@ -24,7 +24,7 @@ client's folder backup uploads them.
 | Milestone | Scope | State |
 |-----------|-------|-------|
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
-| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | next |
+| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | in review |
 | M2 | OCCT and Unigine Heaven | planned |
 | M3 | Start the TeraBox desktop client on launch | planned |
 
@@ -32,17 +32,22 @@ client's folder backup uploads them.
 
 ```
 config/
-  config.example.json            committed example; copy to config.local.json (gitignored)
+  config.example.json            committed defaults; this PC's settings go to %LocalAppData%\GpuBenchRunner
 src/
-  GpuBenchRunner.App/            WinForms UI (job form, step checkboxes, log, Cancel)
+  GpuBenchRunner.App/            WinForms UI (job form, step rows, console, Start/Cancel), runs as administrator
+    Hardware/                    LibreHardwareMonitor temperature source
   GpuBenchRunner.Core/
     Naming/                      FileNameBuilder, CardInfo, CaseStyle
-    Config/                      AppConfig, StepConfig, ConfigLoader
-    Capture/                     WindowFinder, WindowCapture, DpiAwareness
-    Steps/                       IBenchmarkStep, StepContext
+    Config/                      AppConfig, StepConfig, ConfigLoader, FormHistory
+    Capture/                     WindowFinder, WindowCapture, ComboBoxControl, DpiAwareness
+    Jobs/                        JobRunner (staging, crash abort), JobValidator, CrashProbe, ChildProcessGuard
+    GpuZ/                        GPU-Z dump reader
+    Monitoring/                  TemperatureWatchdog
+    Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep
   GpuBenchRunner.Upload/         IUploader (unused: the TeraBox client uploads)
 tests/
-  GpuBenchRunner.Core.Tests/     xUnit tests (naming, config example, title matching)
+  GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
+publish.ps1                      builds the release zip
 ```
 
 ## Build and test
@@ -67,20 +72,31 @@ dotnet test GpuBenchRunner.sln
 dotnet run --project src/GpuBenchRunner.App
 ```
 
-## Configuration
+The app asks for administrator rights (UAC) on every start: GPU-Z requires them, and the runner has to start,
+switch and close GPU-Z without a prompt per run.
 
-The app reads `config/config.local.json` next to the exe if it exists, otherwise `config/config.example.json`.
-To configure a bench PC:
+Build the release zip (runs the tests first):
 
-```bash
-cp config/config.example.json config/config.local.json
+```powershell
+.\publish.ps1 -Version 0.1.0
 ```
 
-Then edit exe paths and folders. Rebuild (or copy the file next to the exe) so it lands in the output folder.
+## Configuration
 
-Per step: `exePath`, `args`, `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
+The app reads `config/config.example.json` next to the exe and lays `config.local.json` from
+`%LocalAppData%\GpuBenchRunner` over it when it exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
+FurMark's VSync and the TeraBox path into it. New defaults in a newer release's example therefore still apply.
+You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
+matched by `id`.
+
+Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
-Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`) and `teraBox.clientExePath`.
+Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`), `stagingFolder` (empty =
+`%LocalAppData%\GpuBenchRunner\staging`) and `teraBox.clientExePath`. Exe paths and output folders picked in the
+form are saved to `config.local.json`; earlier card values are kept in `form-history.json` for autofill. Both live
+in `%LocalAppData%\GpuBenchRunner` with the staging folder, so the runner folder can be replaced or deleted freely.
+Files left next to the exe by an older version are moved there on first launch. Set `GPUBENCHRUNNER_DATA_DIR` to use
+another settings folder, e.g. for a test run.
 
 ### Filename templates
 
@@ -100,15 +116,16 @@ exists is overwritten, always with a lowercase `.png`.
 
 The process is per-monitor DPI aware (PerMonitorV2). A capture restores the window, brings it to the front
 (`SetForegroundWindow`, with an `AttachThreadInput` fallback), reads its visible bounds with
-`DWMWA_EXTENDED_FRAME_BOUNDS`, waits 300 ms to settle, then `CopyFromScreen`s it to PNG. 3D apps must run
-windowed and unobscured.
+`DWMWA_EXTENDED_FRAME_BOUNDS`, clips them to the monitor's usable area (so a screen-sized FurMark or Heaven
+window never captures the taskbar or an off-screen strip), waits 300 ms to settle, then `CopyFromScreen`s it to
+PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
 
 ## Releases
 
 Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3). Download
 `GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
-runtime is bundled. To update, extract the new zip over the old folder: `config.local.json` is never in the zip,
-so your settings stay. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
+runtime is bundled. To update, extract the new zip over the old folder or into a new one: your settings live in
+`%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
 
 ## Never commit
 
