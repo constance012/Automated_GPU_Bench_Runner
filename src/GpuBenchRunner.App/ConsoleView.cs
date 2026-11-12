@@ -14,8 +14,10 @@ internal sealed class ConsoleView : RichTextBox
         ForeColor = Color.Gainsboro;
         Font = new Font("Consolas", 9.5f);
         BorderStyle = BorderStyle.None;
-        WordWrap = false;
-        ScrollBars = RichTextBoxScrollBars.Both;
+        // Long lines wrap so every message is readable without horizontal scrolling (RichTextBox's horizontal
+        // scroll bar does not track unwrapped text reliably).
+        WordWrap = true;
+        ScrollBars = RichTextBoxScrollBars.Vertical;
         DetectUrls = false;
         HideSelection = false;
     }
