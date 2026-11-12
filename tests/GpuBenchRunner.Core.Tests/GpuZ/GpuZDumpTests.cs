@@ -63,6 +63,59 @@ public class GpuZDumpTests
         Assert.Equal(expected, new GpuZCard("x", "x", "x", "GDDR5", mb, "x").MemorySizeText);
     }
 
+    [Theory]
+    [InlineData("PCIe x16 3.0 @ x16 3.0", 16, 16, false)]
+    [InlineData("PCIe x16 3.0 @ x16 1.1", 16, 16, false)] // idle PCIe 1.1 is normal: versions are ignored
+    [InlineData("PCIe x16 4.0 @ x8 4.0", 16, 8, true)]
+    [InlineData("PCIe x16 3.0 @ x4 1.1", 16, 4, true)]
+    [InlineData("PCIe x16 2.0 @ x1 1.1", 16, 1, true)]
+    [InlineData("PCIe x8 4.0 @ x8 1.1", 8, 8, false)] // an x8 card in x8 is fine
+    [InlineData("pcie x4 4.0 @ x4 4.0", 4, 4, false)]
+    public void Pcie_link_widths_are_read_from_the_bus_interface(string bus, int supported, int current, bool narrowed)
+    {
+        var link = PcieLink.Parse(bus)!;
+
+        Assert.Equal(supported, link.SupportedWidth);
+        Assert.Equal(current, link.CurrentWidth);
+        Assert.Equal(narrowed, link.IsNarrowed);
+        Assert.Equal($"x{current}", link.Suffix);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("AGP 8x")]
+    [InlineData("PCI")]
+    [InlineData("PCIe x16 3.0")]
+    public void Non_PCIe_or_incomplete_bus_interfaces_give_no_link(string? bus)
+    {
+        Assert.Null(PcieLink.Parse(bus));
+    }
+
+    [Theory]
+    [InlineData("", "PCIe x16 3.0 @ x8 3.0", null, "x8")]
+    [InlineData("x4", "PCIe x16 3.0 @ x8 3.0", "x4", "x8")]
+    [InlineData("OC", "PCIe x16 3.0 @ x8 3.0", null, "OC x8")]
+    [InlineData("OC x8", "PCIe x16 3.0 @ x8 3.0", "x8", "OC x8")]
+    [InlineData("x8", "PCIe x16 3.0 @ x16 1.1", "x8", "")] // card reseated: the detected width goes away
+    [InlineData("OC", "PCIe x16 3.0 @ x16 1.1", null, "OC")]
+    [InlineData("x8", "PCIe x8 4.0 @ x8 4.0", null, "x8")] // typed by hand, not ours to remove
+    [InlineData("OC", "", null, "OC")]
+    public void Suffix_follows_the_detected_link(string current, string bus, string? previousAuto, string expected)
+    {
+        Assert.Equal(expected, PcieLink.ApplyToSuffix(current, PcieLink.Parse(bus), previousAuto));
+    }
+
+    [Fact]
+    public void Dump_cards_carry_their_link()
+    {
+        Assert.False(Assert.Single(LoadFixture("single_card.xml")).PcieLink!.IsNarrowed);
+
+        var narrowed = GpuZDump.PickDiscrete(LoadFixture("igpu_first.xml"))!.PcieLink!;
+        Assert.True(narrowed.IsNarrowed);
+        Assert.Equal("x8", narrowed.Suffix);
+    }
+
     [Fact]
     public void Non_dump_xml_is_rejected()
     {

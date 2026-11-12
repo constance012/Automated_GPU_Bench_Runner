@@ -17,5 +17,6 @@
     <vendorid>10DE</vendorid>
     <memtype>GDDR6</memtype>
     <memsize>8192</memsize>
+    <businterface>PCIe x16 4.0 @ x8 4.0</businterface>
   </card>
 </gpuz_dump>
