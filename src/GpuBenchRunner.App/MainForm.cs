@@ -42,6 +42,7 @@ internal sealed class MainForm : Form
     private AppConfig _config = new();
     private FormHistory _history = new();
     private GpuZCard? _dumpCard;
+    private string? _autoSuffix;
     private LibreHardwareMonitorSource? _temperatureSource;
     private TemperatureWatchdog? _watchdog;
     private JobRunner? _runner;
@@ -403,9 +404,14 @@ internal sealed class MainForm : Form
             ConfigLoader.SetLocalStepValue(_userDir, id, "exePath", exe);
             return ConfigLoader.SetLocalStepValue(_userDir, id, "localFolder", folder);
         });
+        var exeChanged = exe != row.Config.ExePath;
         row.Config.ExePath = exe;
         row.Config.LocalFolder = folder;
         RefreshTargets();
+
+        // First launch: GPU-Z's path was not set at startup, so detect the card (model, PCIe lanes) once it is.
+        if (exeChanged && id == "gpuz" && _dumpCard is null && _runner is null && File.Exists(exe))
+            _ = DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
     }
 
     private void SaveTeraBoxPath()
@@ -525,10 +531,12 @@ internal sealed class MainForm : Form
             foreach (var skipped in cards.Where(c => c != _dumpCard))
                 _console.Write(ConsoleLevel.Info, "gpuz", $"Ignoring {(skipped.IsIntegrated ? "integrated GPU" : "other GPU")}: {skipped.Name}.");
 
-            _detected.Text = $"{_dumpCard.Name} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}";
+            var lanes = _dumpCard.PcieLink is { } link ? $" · PCIe x{link.CurrentWidth} of x{link.SupportedWidth}" : string.Empty;
+            _detected.Text = $"{_dumpCard.Name} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
             _console.Write(ConsoleLevel.Success, "gpuz", $"Detected {_dumpCard.Name}, {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}.");
             if (fillModel)
                 _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
+            CheckPcieLink(_dumpCard);
             if (_temperatureSource is not null)
                 _temperatureSource.PreferredGpuName = _dumpCard.Name;
         }
@@ -541,6 +549,32 @@ internal sealed class MainForm : Form
         {
             _detect.Enabled = _runner is null;
         }
+    }
+
+    /// <summary>
+    /// Warns when the card runs on fewer PCIe lanes than it supports (x16 card at x8, x4, x1) and puts the width in
+    /// the suffix. PCIe versions are ignored: cards drop to a lower version at idle.
+    /// </summary>
+    private void CheckPcieLink(GpuZCard card)
+    {
+        var link = card.PcieLink;
+        if (link is null)
+        {
+            _console.Write(ConsoleLevel.Info, "gpuz", $"Bus interface not reported as PCIe (\"{card.BusInterface}\"); lane check skipped.");
+        }
+        else if (link.IsNarrowed)
+        {
+            _console.Write(ConsoleLevel.Warning, "gpuz",
+                $"The card runs at PCIe x{link.CurrentWidth} but supports x{link.SupportedWidth} ({card.BusInterface}). " +
+                "Check the slot, riser and seating. Suffix set to include " + link.Suffix + ".");
+        }
+        else
+        {
+            _console.Write(ConsoleLevel.Info, "gpuz", $"PCIe link at full width: x{link.CurrentWidth} ({card.BusInterface}).");
+        }
+
+        _suffix.Text = PcieLink.ApplyToSuffix(_suffix.Text, link, _autoSuffix);
+        _autoSuffix = link is { IsNarrowed: true } ? link.Suffix : null;
     }
 
     // ---------------------------------------------------------------- temperature
