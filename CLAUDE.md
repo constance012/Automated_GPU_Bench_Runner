@@ -65,8 +65,9 @@ dotnet run --project src/GpuBenchRunner.App
 
 The app's manifest is `requireAdministrator` (GPU-Z needs admin), so every launch shows a UAC prompt the user must
 approve, and a non-elevated Claude session cannot type into or click the elevated window (UIPI). Screenshots of it
-still work. For a live test, ask the user to fill the form and press Start. Put a test `config.local.json` in the
-build output's `config\` folder (not the repo) when it should point at test folders.
+still work. For a live test, ask the user to fill the form and press Start. Never put test settings in the user's
+`%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
+scratch folder holding a test `config.local.json` before launching the runner for a test.
 
 `Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
 warning breaks the build.
@@ -107,10 +108,13 @@ rest) keeping spaces and case (`GTX 750`). Unknown tokens or unbalanced braces t
 
 ### Config
 
-`config/config.example.json` is committed and holds the defaults; `config/config.local.json` is gitignored and is
-laid over it by `ConfigLoader.Load` (objects merge by key, `steps` merge by `id`). The form writes single keys into
+`config/config.example.json` is committed, ships next to the exe and holds the defaults. This PC's settings live in
+`AppPaths.UserDataDir` (`%LocalAppData%\GpuBenchRunner`, overridable with `GPUBENCHRUNNER_DATA_DIR`):
+`config.local.json`, laid over the example by `ConfigLoader.Load(exampleDir, localDir)` (objects merge by key,
+`steps` merge by `id`), `form-history.json`, and the default `staging` folder. `AppPaths.MigrateUserFiles` moves
+files an older runner left next to the exe, never overwriting. The form writes single keys into
 the local file (`SetLocalStepValue` / `SetLocalValue`), never a full snapshot, so example changes still reach
-existing installs. Both are copied next to the exe under `config/` by the App csproj, and the example
+existing installs. The App csproj copies only the example next to the exe under `config/`, and the example
 is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
 four spec output paths — update those tests when changing the example. JSON is camelCase with string enums, and
 comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
@@ -154,8 +158,8 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
-(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/`, never
-`config.local.json`. `publish.ps1` (to be written in M1) runs the tests and builds the zip; the user tests that exact
+(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/config.example.json`; the
+user's settings are in `%LocalAppData%`, never in the zip. `publish.ps1` runs the tests and builds the zip; the user tests that exact
 zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
