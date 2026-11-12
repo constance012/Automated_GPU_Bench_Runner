@@ -1,33 +1,137 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using GpuBenchRunner.Core.Config;
+using GpuBenchRunner.Core.Jobs;
 using GpuBenchRunner.Core.Naming;
 
 namespace GpuBenchRunner.Core.Steps;
 
 /// <summary>Everything a step needs for one run.</summary>
-public sealed class StepContext(CardInfo card, StepConfig config, IProgress<string>? log = null)
+public sealed class StepContext
 {
     private readonly ConcurrentBag<Process> _processes = [];
+    private readonly IProgress<JobEvent>? _events;
+    private readonly ICrashProbe _probe;
+    private DateTime? _hungSince;
 
-    public CardInfo Card { get; } = card;
+    public StepContext(
+        CardInfo card,
+        StepConfig config,
+        string stagingRoot,
+        IProgress<JobEvent>? events = null,
+        ICrashProbe? probe = null)
+    {
+        Card = card;
+        Config = config;
+        _events = events;
+        _probe = probe ?? CrashProbe.Instance;
+        FinalPath = config.BuildOutputPath(card);
+        OutputPath = Path.Combine(stagingRoot, config.Id, config.BuildRelativeOutputPath(card));
+    }
 
-    public StepConfig Config { get; } = config;
+    public CardInfo Card { get; }
 
-    /// <summary>Full path of the PNG this step saves, built from the step's template and folder.</summary>
-    public string OutputPath { get; } = config.BuildOutputPath(card);
+    public StepConfig Config { get; }
 
-    public IProgress<string>? Log { get; } = log;
+    /// <summary>
+    /// Where the step saves its PNG: a staging folder outside the synced folder. The runner moves it to
+    /// <see cref="FinalPath"/> only after every step has finished.
+    /// </summary>
+    public string OutputPath { get; }
+
+    /// <summary>Final location in the synced folder, e.g. <c>D:\GpuBench\FurMark\GTX 750\...png</c>.</summary>
+    public string FinalPath { get; }
+
+    /// <summary>The tool's own process; watched for crashes by <see cref="ThrowIfCrashed"/>.</summary>
+    public Process? MainProcess { get; private set; }
+
+    /// <summary>The tool's main window once found; watched for hangs.</summary>
+    public IntPtr MainWindow { get; set; }
+
+    /// <summary>How long the window may stay unresponsive before it counts as a crash.</summary>
+    public TimeSpan HungTimeout => TimeSpan.FromSeconds(Config.WindowTimeoutSeconds);
 
     public IReadOnlyCollection<Process> Processes => _processes;
 
-    public void Info(string message) => Log?.Report($"[{Config.Id}] {message}");
+    public void Info(string message) => Report(ConsoleLevel.Info, message);
 
-    /// <summary>Remember a child process so Cancel / Close can kill it.</summary>
-    public Process TrackProcess(Process process)
+    public void Success(string message) => Report(ConsoleLevel.Success, message);
+
+    public void Warn(string message) => Report(ConsoleLevel.Warning, message);
+
+    public void Error(string message) => Report(ConsoleLevel.Error, message);
+
+    public void ReportCountdown(TimeSpan remaining, TimeSpan total) =>
+        _events?.Report(new TimerEvent(Config.Id, remaining, total));
+
+    /// <summary>Remember a child process so Cancel / Close can kill it. <paramref name="isMain"/> also watches it for crashes.</summary>
+    public Process TrackProcess(Process process, bool isMain = false)
     {
         _processes.Add(process);
+        if (isMain)
+            MainProcess = process;
         return process;
+    }
+
+    /// <summary>
+    /// Throws <see cref="StepCrashedException"/> when the main process has exited, its window is gone, Windows shows
+    /// an error report for it, or the window has been hung for longer than <see cref="HungTimeout"/>.
+    /// </summary>
+    public void ThrowIfCrashed()
+    {
+        if (MainProcess is { } process)
+        {
+            if (_probe.HasExited(process, out var exitCode))
+                throw new StepCrashedException($"{Config.DisplayName} exited unexpectedly (exit code {exitCode}).");
+
+            if (_probe.HasErrorReportFor(process.Id))
+                throw new StepCrashedException($"Windows reports that {Config.DisplayName} has stopped working.");
+        }
+
+        if (MainWindow == IntPtr.Zero)
+            return;
+
+        if (_probe.IsWindowGone(MainWindow))
+            throw new StepCrashedException($"{Config.DisplayName}'s window closed unexpectedly.");
+
+        if (_probe.IsHung(MainWindow))
+        {
+            _hungSince ??= DateTime.UtcNow;
+            if (DateTime.UtcNow - _hungSince.Value > HungTimeout)
+                throw new StepCrashedException(
+                    $"{Config.DisplayName} has not responded for more than {HungTimeout.TotalSeconds:0} s.");
+        }
+        else
+        {
+            _hungSince = null;
+        }
+    }
+
+    /// <summary>
+    /// Waits <paramref name="duration"/>, checking for crashes every second and reporting a countdown when
+    /// <paramref name="countdown"/> is set.
+    /// </summary>
+    public async Task WaitWatchingAsync(TimeSpan duration, CancellationToken cancellationToken, bool countdown = false)
+    {
+        var end = DateTime.UtcNow + duration;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ThrowIfCrashed();
+
+            var remaining = end - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+                break;
+
+            if (countdown)
+                ReportCountdown(remaining, duration);
+
+            await Task.Delay(remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (countdown)
+            ReportCountdown(TimeSpan.Zero, duration);
     }
 
     /// <summary>Kills every tracked process tree that is still running. Never throws.</summary>
@@ -46,8 +150,11 @@ public sealed class StepContext(CardInfo card, StepConfig config, IProgress<stri
             }
             catch (System.ComponentModel.Win32Exception ex)
             {
-                Info($"Could not kill PID {process.Id}: {ex.Message}");
+                Warn($"Could not kill PID {process.Id}: {ex.Message}");
             }
         }
     }
+
+    private void Report(ConsoleLevel level, string message) =>
+        _events?.Report(new ConsoleEvent(DateTime.Now, level, Config.Id, message));
 }

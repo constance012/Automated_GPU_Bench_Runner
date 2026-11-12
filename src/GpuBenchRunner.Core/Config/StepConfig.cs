@@ -51,12 +51,20 @@ public sealed class StepConfig
 
     public CaseStyle CaseStyle { get; set; } = CaseStyle.AsTyped;
 
-    /// <summary><c>LocalFolder\Subfolder\FileName.png</c>.</summary>
+    /// <summary>Final path in the synced folder: <c>LocalFolder\Subfolder\FileName.png</c>.</summary>
     public string BuildOutputPath(CardInfo card)
     {
-        var folder = string.IsNullOrWhiteSpace(SubfolderTemplate) || string.IsNullOrWhiteSpace(LocalFolder)
-            ? LocalFolder
-            : Path.Combine(LocalFolder, FileNameBuilder.BuildFolderName(SubfolderTemplate, card));
-        return FileNameBuilder.BuildPath(folder, FileNameTemplate, card, CaseStyle);
+        if (string.IsNullOrWhiteSpace(LocalFolder))
+            throw new ArgumentException($"{Id}: localFolder is empty.");
+        return Path.Combine(LocalFolder, BuildRelativeOutputPath(card));
+    }
+
+    /// <summary><c>Subfolder\FileName.png</c> (or just the file name without a subfolder template).</summary>
+    public string BuildRelativeOutputPath(CardInfo card)
+    {
+        var fileName = FileNameBuilder.BuildFileName(FileNameTemplate, card, CaseStyle);
+        return string.IsNullOrWhiteSpace(SubfolderTemplate)
+            ? fileName
+            : Path.Combine(FileNameBuilder.BuildFolderName(SubfolderTemplate, card), fileName);
     }
 }
