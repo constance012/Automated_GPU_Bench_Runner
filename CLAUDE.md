@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel → M2 OCCT + Heaven → M3 start the TeraBox client.
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging + first release `v0.1.0` → M2 OCCT + Heaven → M3 start the TeraBox client.
 
 ## Git workflow
 
@@ -126,6 +126,18 @@ windowed and unobscured. An existing file is deleted before saving so the extens
   margin) extended up to include the MSI Afterburner overlay.
 - Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. Any step crash aborts the whole job and logs
   in red in the console.
+- Staging: steps capture into a staging folder outside the synced master folder (`stagingFolder`, default
+  `%LocalAppData%\GpuBenchRunner\staging`). The runner moves the PNGs to their final paths only after every checked
+  step finishes; a crash, watchdog abort or Cancel moves nothing. The next job clears staging.
+
+## Releases
+
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3), following the user-level
+`github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
+commit), release title = the tag, changelog in headed sections. The asset is a portable zip
+(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/`, never
+`config.local.json`. `publish.ps1` (to be written in M1) runs the tests and builds the zip; the user tests that exact
+zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
