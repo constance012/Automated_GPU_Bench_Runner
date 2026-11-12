@@ -11,7 +11,7 @@
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 60,
       "localFolder": "D:\\GpuBench\\GPU-Z",
-      "cloudFolder": "/GPU Bench/GPU-Z",
+      "subfolderTemplate": "{brand}",
       "fileNameTemplate": "gpu_z_{brand}_{model}_{variant}_{suffix}",
       "caseStyle": "LowerSnake"
     },
@@ -22,13 +22,13 @@
       "exePath": "C:\\GpuBench\\Tools\\FurMark2\\furmark.exe",
       "args": "--demo furmark-gl --width 1280 --height 720",
       "durationSeconds": 600,
-      "windowTitle": "FurMark",
-      "windowMatch": "Contains",
+      "windowTitle": "^Geeks3D FurMark 2(\\.\\d+)+ - ",
+      "windowMatch": "Regex",
       "windowTimeoutSeconds": 60,
       "localFolder": "D:\\GpuBench\\FurMark",
-      "cloudFolder": "/GPU Bench/FurMark",
-      "fileNameTemplate": "{brand}_{model}_{variant}_FurMark_10_Mins",
-      "caseStyle": "TitleCase"
+      "subfolderTemplate": "{model}",
+      "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins",
+      "caseStyle": "AsTyped"
     },
     {
       "id": "occt",
@@ -41,9 +41,9 @@
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 120,
       "localFolder": "D:\\GpuBench\\OCCT",
-      "cloudFolder": "/GPU Bench/OCCT",
-      "fileNameTemplate": "{brand}_{model}_{variant}_OCCT_Vram_Test",
-      "caseStyle": "TitleCase"
+      "subfolderTemplate": "{model}",
+      "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_OCCT_Vram_Test",
+      "caseStyle": "AsTyped"
     },
     {
       "id": "heaven",
@@ -56,19 +56,18 @@
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 120,
       "localFolder": "D:\\GpuBench\\Heaven",
-      "cloudFolder": "/GPU Bench/Heaven",
-      "fileNameTemplate": "{brand}_{model}_{variant}_Stock_Performance",
-      "caseStyle": "TitleCase"
+      "subfolderTemplate": "{model}",
+      "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_Stock_Performance",
+      "caseStyle": "AsTyped"
     }
   ],
   "watchdog": {
     "enabled": true,
-    "maxTemperatureC": 90,
+    "warnTemperatureC": 85,
+    "maxTemperatureC": 95,
     "pollSeconds": 2
   },
-  "upload": {
-    "provider": "TeraBoxPlaywright",
-    "profileDir": ".playwright-profile",
-    "baseUrl": "https://www.terabox.com"
+  "teraBox": {
+    "clientExePath": "C:\\GpuBench\\Tools\\TeraBox\\TeraBox.exe"
   }
 }

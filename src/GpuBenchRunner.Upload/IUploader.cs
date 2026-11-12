@@ -1,8 +1,8 @@
 namespace GpuBenchRunner.Upload;
 
 /// <summary>
-/// Puts a local file into a cloud folder. The first implementation drives the TeraBox web UI with
-/// Playwright (milestone M3); an API or desktop-client uploader can replace it without touching the steps.
+/// Puts a local file into a cloud folder. Unused for now: the TeraBox desktop client's folder backup
+/// uploads the PNGs. Kept as the seam for a direct uploader (API or web) if one is ever needed.
 /// </summary>
 public interface IUploader
 {

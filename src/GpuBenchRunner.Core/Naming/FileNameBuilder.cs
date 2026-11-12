@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace GpuBenchRunner.Core.Naming;
 
 /// <summary>
-/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_FurMark_10_Mins</c>
-/// into a safe file name such as <c>Galax_GTX_750_Slim_FurMark_10_Mins.png</c>.
+/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins</c>
+/// into a safe file name such as <c>Galax_GTX_750_Slim_OC_FurMark_10_Mins.png</c>.
 /// </summary>
 /// <remarks>
 /// Rules:
@@ -51,19 +51,7 @@ public static partial class FileNameBuilder
     /// <summary>Builds the file name without extension.</summary>
     public static string BuildBaseName(string template, CardInfo card, CaseStyle style)
     {
-        ArgumentNullException.ThrowIfNull(card);
-        Validate(template);
-
-        var filled = TokenRegex().Replace(template, m => m.Groups[1].Value.Trim().ToLowerInvariant() switch
-        {
-            "brand" => card.Brand ?? string.Empty,
-            "model" => card.Model ?? string.Empty,
-            "variant" => card.Variant ?? string.Empty,
-            "suffix" => card.Suffix ?? string.Empty,
-            _ => string.Empty, // unreachable: Validate rejects unknown tokens
-        });
-
-        var words = SplitWords(filled);
+        var words = SplitWords(Fill(template, card));
         if (words.Count == 0)
             throw new FileNameTemplateException($"Template '{template}' produced an empty file name for {card}.");
 
@@ -80,6 +68,38 @@ public static partial class FileNameBuilder
         if (string.IsNullOrWhiteSpace(folder))
             throw new ArgumentException("Output folder is empty.", nameof(folder));
         return Path.Combine(folder, BuildFileName(template, card, style));
+    }
+
+    /// <summary>
+    /// Builds a folder name such as <c>GTX 750</c> from a template such as <c>{model}</c>. Unlike file names,
+    /// words keep their spaces and case; characters Windows forbids in names become spaces, runs of spaces
+    /// collapse, and leading/trailing spaces and dots are trimmed.
+    /// </summary>
+    public static string BuildFolderName(string template, CardInfo card)
+    {
+        var filled = Fill(template, card);
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(filled.Select(c => invalid.Contains(c) ? ' ' : c).ToArray());
+        var name = string.Join(' ', cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim(' ', '.');
+
+        if (name.Length == 0)
+            throw new FileNameTemplateException($"Folder template '{template}' produced an empty folder name for {card}.");
+        return name;
+    }
+
+    private static string Fill(string template, CardInfo card)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        Validate(template);
+
+        return TokenRegex().Replace(template, m => m.Groups[1].Value.Trim().ToLowerInvariant() switch
+        {
+            "brand" => card.Brand ?? string.Empty,
+            "model" => card.Model ?? string.Empty,
+            "variant" => card.Variant ?? string.Empty,
+            "suffix" => card.Suffix ?? string.Empty,
+            _ => string.Empty, // unreachable: Validate rejects unknown tokens
+        });
     }
 
     internal static List<string> SplitWords(string text)
@@ -109,7 +129,7 @@ public static partial class FileNameBuilder
     internal static string ApplyCase(string word, CaseStyle style) => style switch
     {
         CaseStyle.LowerSnake => word.ToLowerInvariant(),
-        CaseStyle.TitleCase => char.ToUpperInvariant(word[0]) + word[1..],
+        CaseStyle.AsTyped => word,
         _ => throw new ArgumentOutOfRangeException(nameof(style), style, null),
     };
 }

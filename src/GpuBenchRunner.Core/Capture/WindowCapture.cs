@@ -98,12 +98,25 @@ public static class WindowCapture
         BringToFront(hWnd);
         await Task.Delay(settleDelay ?? DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
 
-        var folder = Path.GetDirectoryName(Path.GetFullPath(filePath));
-        if (!string.IsNullOrEmpty(folder))
-            Directory.CreateDirectory(folder);
+        PrepareTarget(filePath);
 
         using var bitmap = CaptureBitmap(hWnd);
         bitmap.Save(filePath, ImageFormat.Png);
         return filePath;
+    }
+
+    /// <summary>
+    /// Creates the target folder and deletes any existing file at <paramref name="filePath"/>. Windows keeps an
+    /// existing file's name case on overwrite, so without the delete an old <c>x.PNG</c> would stay uppercase.
+    /// </summary>
+    internal static void PrepareTarget(string filePath)
+    {
+        var fullPath = Path.GetFullPath(filePath);
+        var folder = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(folder))
+            Directory.CreateDirectory(folder);
+
+        if (File.Exists(fullPath))
+            File.Delete(fullPath);
     }
 }

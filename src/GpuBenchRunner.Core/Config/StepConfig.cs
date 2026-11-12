@@ -36,16 +36,27 @@ public sealed class StepConfig
     /// <summary>How long to wait for the window to appear, in seconds.</summary>
     public int WindowTimeoutSeconds { get; set; } = 60;
 
+    /// <summary>The step's folder under the master folder, e.g. <c>D:\GpuBench\FurMark</c>.</summary>
     public string LocalFolder { get; set; } = string.Empty;
 
-    /// <summary>TeraBox folder the PNG is uploaded to, e.g. "/GPU Bench/FurMark".</summary>
-    public string CloudFolder { get; set; } = string.Empty;
+    /// <summary>
+    /// Subfolder of <see cref="LocalFolder"/> the PNG goes in, e.g. <c>{model}</c> (→ <c>GTX 750</c>) or
+    /// <c>{brand}</c> for GPU-Z. Empty saves straight into <see cref="LocalFolder"/>.
+    /// See <see cref="FileNameBuilder.BuildFolderName"/>.
+    /// </summary>
+    public string SubfolderTemplate { get; set; } = string.Empty;
 
     /// <summary>Filename without extension; see <see cref="FileNameBuilder"/>.</summary>
     public string FileNameTemplate { get; set; } = string.Empty;
 
-    public CaseStyle CaseStyle { get; set; } = CaseStyle.TitleCase;
+    public CaseStyle CaseStyle { get; set; } = CaseStyle.AsTyped;
 
-    public string BuildOutputPath(CardInfo card) =>
-        FileNameBuilder.BuildPath(LocalFolder, FileNameTemplate, card, CaseStyle);
+    /// <summary><c>LocalFolder\Subfolder\FileName.png</c>.</summary>
+    public string BuildOutputPath(CardInfo card)
+    {
+        var folder = string.IsNullOrWhiteSpace(SubfolderTemplate) || string.IsNullOrWhiteSpace(LocalFolder)
+            ? LocalFolder
+            : Path.Combine(LocalFolder, FileNameBuilder.BuildFolderName(SubfolderTemplate, card));
+        return FileNameBuilder.BuildPath(folder, FileNameTemplate, card, CaseStyle);
+    }
 }
