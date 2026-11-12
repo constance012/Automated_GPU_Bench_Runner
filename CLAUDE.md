@@ -107,8 +107,10 @@ rest) keeping spaces and case (`GTX 750`). Unknown tokens or unbalanced braces t
 
 ### Config
 
-`config/config.example.json` is committed; `config/config.local.json` is gitignored and wins when present
-(`ConfigLoader.ResolvePath`). Both are copied next to the exe under `config/` by the App csproj, and the example
+`config/config.example.json` is committed and holds the defaults; `config/config.local.json` is gitignored and is
+laid over it by `ConfigLoader.Load` (objects merge by key, `steps` merge by `id`). The form writes single keys into
+the local file (`SetLocalStepValue` / `SetLocalValue`), never a full snapshot, so example changes still reach
+existing installs. Both are copied next to the exe under `config/` by the App csproj, and the example
 is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
 four spec output paths — update those tests when changing the example. JSON is camelCase with string enums, and
 comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
@@ -119,15 +121,18 @@ comments/trailing commas are allowed. `steps` is an ordered list (order = run or
 `WindowFinder` enumerates visible top-level windows and matches titles via `WindowTitleMatcher`
 (`Contains`/`Equals`/`Regex`, case-insensitive). `WindowCapture` restores the window, forces it to the foreground
 (`SetForegroundWindow`, falling back to `AttachThreadInput`), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
-resize border), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must run
-windowed and unobscured. An existing file is deleted before saving so the extension is always lowercase `.png`
+resize border), clips to the monitor's work area (`ClipToWorkArea`: no taskbar or off-screen strip for
+screen-sized windows), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must
+run windowed and unobscured; a borderless window the size of the screen (e.g. FurMark `--title-bar 0`) captures a
+stale frame, so don't use that. An existing file is deleted before saving so the extension is always lowercase `.png`
 (Windows keeps the old name's case on overwrite). Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
 
 ## Benchmark specifics (from the spec)
 
 - GPU-Z: `-dump file.xml` pre-fills model/VRAM (brand always typed; subvendor ignored); capture only the Graphics
   Card tab of the discrete card (switch away from an iGPU).
-- FurMark 2: `furmark.exe --demo furmark-gl --width 1280 --height 720` — no `--max-time`, no benchmark preset; our own
+- FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
+  (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
 - OCCT 17.1.10: no CLI without an Enterprise license → FlaUI GUI automation, window-relative clicks + Windows OCR as
   fallback. Free version shows a support pop-up with a countdown before its START enables. Done = "Schedule
