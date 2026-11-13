@@ -14,7 +14,7 @@ client's folder backup uploads them.
 | # | App | How it runs | Example output |
 |---|-----|-------------|----------------|
 | 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
-| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
+| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
 | 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form | — |
