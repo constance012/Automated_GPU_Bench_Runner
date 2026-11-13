@@ -58,6 +58,13 @@ public static class InputSender
         }
     }
 
+    /// <summary>Moves the mouse to a position inside the window without clicking (e.g. away from a tooltip).</summary>
+    public static void MoveTo(IntPtr hWnd, int x, int y)
+    {
+        var point = ToScreen(hWnd, x, y);
+        SetCursorPos(point.X, point.Y);
+    }
+
     /// <summary>The screen point for a position inside the window's visible frame.</summary>
     public static Point ToScreen(IntPtr hWnd, int x, int y)
     {
