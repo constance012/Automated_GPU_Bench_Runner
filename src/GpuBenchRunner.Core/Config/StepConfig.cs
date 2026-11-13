@@ -31,6 +31,16 @@ public sealed class StepConfig
     /// </summary>
     public bool Vsync { get; set; }
 
+    /// <summary>
+    /// Step-specific settings picked on the form, e.g. Heaven's <c>api</c>, <c>quality</c>, <c>tessellation</c> or
+    /// OCCT's <c>memoryPercent</c>. Merged key by key from config.local.json like everything else.
+    /// </summary>
+    public Dictionary<string, string> Options { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Reads an option, falling back to <paramref name="fallback"/> when it is missing or blank.</summary>
+    public string GetOption(string key, string fallback) =>
+        Options.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : fallback;
+
     /// <summary>Our own run timer in seconds. 0 means the step decides when it is done.</summary>
     public int DurationSeconds { get; set; }
 
