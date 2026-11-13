@@ -70,8 +70,9 @@ restores OCCT.config.json; it never starts a stress test.
 
 The app's manifest is `requireAdministrator` (GPU-Z needs admin), so every launch shows a UAC prompt the user must
 approve, and a non-elevated Claude session cannot type into or click the elevated window (UIPI). Screenshots of it
-still work. For a live test, ask the user to fill the form and press Start. Never put test settings in the user's
-`%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
+still work. The test host is not DPI aware, so live tests run their body on a thread made PerMonitorV2
+(`DpiAwareness.UsePerMonitorV2OnThisThread`). For a live test, ask the user to fill the form and press Start. Never
+put test settings in the user's `%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
 scratch folder holding a test `config.local.json` before launching the runner for a test.
 
 `Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
@@ -151,15 +152,21 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 - OCCT 17.1.10 (Avalonia; no CLI without an Enterprise license and nothing exposed to UI Automation): `OCCT.exe`
   needs admin and starts `OCCTGUI.exe` (window "OCCT - Stability Testing since 2003"). Before launch the step closes
   any open OCCT and writes `StabilitySchedule.Periods[0]` (TestType Vram, Duration, VramConfig.MemoryInPercent) and a
-  1525x900 window into `OCCT.config.json` next to the exe (`OcctConfigFile`). Then it clicks positions from
-  `OcctLayout` (measured at 1525x900, scaled): Stability Test → VRAM → START; the free version's pop-up START turns
+  1525x900 window into `OCCT.config.json` next to the exe (`OcctConfigFile`). Once the window is up it is sized to the
+  monitor's usable area (`WindowCapture.FitToWorkArea`; not maximized, which overhangs the screen edges by ~10 px).
+  `OcctLayout` positions are `Spot`s measured at 100% scale and anchored to a window edge, corner or centre
+  (`Resolve` × `GetDpiForWindow`/96), so they hold at any window size and display scale (checked at 1525x900 100% and
+  1920x1020 150%; at 150% OCCT's minimum height makes the window 1057 px, cut off below the screen). Clicks:
+  Stability Test → VRAM → START; the free version's pop-up START turns
   from dim (44,83,38) to bright green (79,182,58) after ~10 s and is clicked. After duration + 15 s it opens
   Monitoring, expands the status panel if collapsed, treats the 5th log icon as "finished" and red status dots as
   VRAM errors (still saved, warning logged), scrolls the hardware bar right with tilt-wheel scrolls until
   the scroll thumb (105,105,108, row y 140) touches the track's right end (up to 3 tries; no thumb = bar fits),
-  parks the mouse on the title bar (no tooltip) and crops from the bar's last 2 px separator (25,26,32) to the right edge, below the 35 px title bar.
-  Pixel checks always bring OCCT to the front first. Test OCCT changes with short runs and low VRAM %.
-- Heaven 4.0: `Heaven.exe` (cwd `bin`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
+  parks the mouse on the title bar (no tooltip) and crops from the bar's last separator (25,26,32; 2 px, 3 px at 150%) to the right edge, below the 35 px title bar.
+  Pixel checks always bring OCCT to the front first. If it never finishes, `occt-not-finished.png` is saved next to the
+  staging output. Test OCCT changes with short runs and low VRAM %.
+- Heaven 4.0: `Heaven.exe` (cwd `bin`, `__COMPAT_LAYER=HighDpiAware` so Windows doesn't stretch its 1920x1080 window
+  on a scaled display; `StepProcess.HighDpiAwareLayer`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
   step's `args` (1920x1080 windowed `-video_mode 6`, no AA/stereo/multi-monitor), `-video_app` and the
   `QUALITY_*`/`TESSELLATION_*` extern defines from the form (`HeavenSettings`; DirectX 9 forces
   `TESSELLATION_DISABLED`). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
