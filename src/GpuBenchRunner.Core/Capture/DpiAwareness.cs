@@ -22,4 +22,11 @@ public static class DpiAwareness
         return NativeMethods.SetProcessDpiAwarenessContext(NativeMethods.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
                || IsPerMonitorAware;
     }
+
+    /// <summary>
+    /// Makes only the calling thread PerMonitorV2 aware, for hosts whose process awareness is already fixed (e.g. the
+    /// test host). Positions and captures made on this thread then use real pixels.
+    /// </summary>
+    public static void UsePerMonitorV2OnThisThread() =>
+        NativeMethods.SetThreadDpiAwarenessContext(NativeMethods.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 }

@@ -15,8 +15,8 @@ client's folder backup uploads them.
 |---|-----|-------------|----------------|
 | 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
 | 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, capture, kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
-| 3 | OCCT | VRAM test at 100 % for 10 min via GUI automation (FlaUI, coordinate + OCR fallback), crop of the GPU and results side | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
-| 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed), F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
+| 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
+| 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client on launch | — |
 
 ## Status
@@ -24,8 +24,8 @@ client's folder backup uploads them.
 | Milestone | Scope | State |
 |-----------|-------|-------|
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
-| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | in review |
-| M2 | OCCT and Unigine Heaven | planned |
+| M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | done (`v0.1.0`) |
+| M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, release `v0.2.0` | in progress |
 | M3 | Start the TeraBox desktop client on launch | planned |
 
 ## Layout
@@ -42,8 +42,10 @@ src/
     Capture/                     WindowFinder, WindowCapture, ComboBoxControl, DpiAwareness
     Jobs/                        JobRunner (staging, crash abort), JobValidator, CrashProbe, ChildProcessGuard
     GpuZ/                        GPU-Z dump reader
+    Heaven/                      launcher arguments, results-dialog detection and crop
+    Occt/                        OCCT.config.json writer, window layout and pixel checks
     Monitoring/                  TemperatureWatchdog
-    Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep
+    Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep
   GpuBenchRunner.Upload/         IUploader (unused: the TeraBox client uploads)
 tests/
   GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
@@ -66,6 +68,14 @@ dotnet build GpuBenchRunner.sln
 
 ```bash
 dotnet test GpuBenchRunner.sln
+```
+
+Live tests that drive a real tool are skipped by default. To run the OCCT one (it opens OCCT in a narrow window to
+check the hardware-bar scrolling, starts no stress test and restores OCCT's config), from an administrator
+PowerShell:
+
+```powershell
+$env:GPUBENCHRUNNER_LIVE_OCCT = 'I:\Tools\OCCT\OCCT.exe'; dotnet test --filter LiveOcct
 ```
 
 ```bash
@@ -119,6 +129,13 @@ The process is per-monitor DPI aware (PerMonitorV2). A capture restores the wind
 `DWMWA_EXTENDED_FRAME_BOUNDS`, clips them to the monitor's usable area (so a screen-sized FurMark or Heaven
 window never captures the taskbar or an off-screen strip), waits 300 ms to settle, then `CopyFromScreen`s it to
 PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
+
+Scaled displays (e.g. a 1080p TV at 150%) work: FurMark and GPU-Z are DPI aware already; Heaven is started with
+Windows' `HighDpiAware` compatibility layer so its window stays 1920x1080 instead of being stretched; OCCT keeps the
+size its positions were measured at (1525x900 × the display scale, shrunk to fit the screen) and its click and pixel
+positions are scaled with the window's DPI; the form opens
+maximized when it would not fit. OCCT cannot shrink below about 900x705 at 100%, so on a 1080p screen its step needs a
+display scale of 150% or less (125% and 150% fit; at 175% the step stops with a message).
 
 ## Releases
 

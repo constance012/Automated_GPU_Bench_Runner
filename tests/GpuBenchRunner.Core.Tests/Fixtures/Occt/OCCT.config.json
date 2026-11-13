@@ -1,0 +1,32 @@
+{
+  "Version": 1210,
+  "WindowTop": 218,
+  "WindowLeft": 245,
+  "WindowWidth": 1800,
+  "WindowHeight": 1000,
+  "WindowState": 2,
+  "Language": "English",
+  "EnabledVoltageSensors": [
+    { "DeviceName": "Example Board (Example SuperIO)", "Name": "+5V", "LocationIndex": 0 }
+  ],
+  "StabilitySchedule": {
+    "ScheduleType": "Stability",
+    "Periods": [
+      {
+        "Duration": "01:00:00",
+        "IsInfinite": true,
+        "TestType": "Cpu",
+        "VramConfig": {
+          "GpuIndexes": [ 0 ],
+          "MemoryInMiB": 0,
+          "MemoryInPercent": 80,
+          "MemoryMemUnit": "MiB",
+          "SelectType": 0
+        }
+      }
+    ]
+  },
+  "BenchmarkSchedule": {
+    "Periods": [ { "Duration": "00:30:00", "TestType": "CpuBenchmark" } ]
+  }
+}

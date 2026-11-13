@@ -51,6 +51,52 @@ public static class WindowCapture
     internal static Rectangle ClipToWorkArea(Rectangle window, Rectangle? workArea) =>
         workArea is { } area ? Rectangle.Intersect(window, area) : window;
 
+    /// <summary>The window's display scale: 1.0 at 100%, 1.5 at 150% (from the DPI Windows uses for it).</summary>
+    public static double GetScale(IntPtr hWnd)
+    {
+        var dpi = NativeMethods.GetDpiForWindow(hWnd);
+        return dpi == 0 ? 1.0 : dpi / 96.0;
+    }
+
+    /// <summary>
+    /// Restores the window and gives it <paramref name="size"/> (screen pixels), shrunk to its monitor's usable area
+    /// (screen minus taskbar) where that is smaller, centred in that area. Returns the new bounds, which can still be
+    /// larger than asked when the window enforces a minimum size.
+    /// </summary>
+    public static Rectangle FitWithinWorkArea(IntPtr hWnd, Size size)
+    {
+        return GetWorkArea(hWnd) is { } area
+            ? SetBounds(hWnd, FitWithin(size, area))
+            : SetBounds(hWnd, new Rectangle(GetVisibleBounds(hWnd).Location, size));
+    }
+
+    /// <summary><paramref name="size"/> shrunk to <paramref name="area"/> where that is smaller, centred in it.</summary>
+    internal static Rectangle FitWithin(Size size, Rectangle area)
+    {
+        var width = Math.Min(size.Width, area.Width);
+        var height = Math.Min(size.Height, area.Height);
+        return new Rectangle(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height);
+    }
+
+    /// <summary>Restores the window and moves it to <paramref name="bounds"/> (screen pixels). Returns the new bounds.</summary>
+    public static Rectangle SetBounds(IntPtr hWnd, Rectangle bounds)
+    {
+        NativeMethods.ShowWindow(hWnd, SW_RESTORE);
+        NativeMethods.SetWindowPos(hWnd, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+        return GetVisibleBounds(hWnd);
+    }
+
+    private const int SW_RESTORE = 9;
+
+    /// <summary>Screen position of the window's client area (below the title bar), in physical pixels.</summary>
+    public static Point GetClientOrigin(IntPtr hWnd)
+    {
+        var point = new NativeMethods.POINT();
+        NativeMethods.ClientToScreen(hWnd, ref point);
+        return new Point(point.X, point.Y);
+    }
+
     /// <summary>Restores a minimized window and tries hard to make it the foreground window.</summary>
     public static bool BringToFront(IntPtr hWnd)
     {
@@ -81,12 +127,19 @@ public static class WindowCapture
     }
 
     /// <summary>Copies the window's visible area from the screen. Caller disposes the bitmap.</summary>
-    public static Bitmap CaptureBitmap(IntPtr hWnd)
+    public static Bitmap CaptureBitmap(IntPtr hWnd) => CaptureBitmap(hWnd, out _);
+
+    /// <summary>
+    /// Same as <see cref="CaptureBitmap(IntPtr)"/>; <paramref name="screenBounds"/> is the screen area the bitmap
+    /// shows, for turning screen positions (e.g. <see cref="GetClientOrigin"/>) into bitmap positions.
+    /// </summary>
+    public static Bitmap CaptureBitmap(IntPtr hWnd, out Rectangle screenBounds)
     {
         if (!NativeMethods.IsWindow(hWnd))
             throw new InvalidOperationException($"Window 0x{hWnd:X} no longer exists.");
 
         var bounds = ClipToWorkArea(GetVisibleBounds(hWnd), GetWorkArea(hWnd));
+        screenBounds = bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0)
             throw new InvalidOperationException($"Window 0x{hWnd:X} has no visible area on its monitor.");
 

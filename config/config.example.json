@@ -39,8 +39,10 @@
       "enabled": true,
       "exePath": "C:\\GpuBench\\Tools\\OCCT\\OCCT.exe",
       "args": "",
+      // Written into OCCT.config.json before launch: VRAM test, this duration, this share of VRAM.
       "durationSeconds": 600,
-      "windowTitle": "OCCT",
+      "options": { "memoryPercent": "100" },
+      "windowTitle": "OCCT - Stability Testing",
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 120,
       "localFolder": "D:\\GpuBench\\OCCT",
@@ -53,9 +55,13 @@
       "displayName": "Unigine Heaven",
       "enabled": true,
       "exePath": "C:\\GpuBench\\Tools\\Heaven\\bin\\Heaven.exe",
-      "args": "",
+      // What Heaven's launcher passes for 1920x1080 windowed, no anti-aliasing, no stereo 3D or multi-monitor.
+      // -video_app and the quality/tessellation defines are added from "options" (the form's drop-downs).
+      "args": "-project_name \"Heaven\" -data_path \"../\" -engine_config \"../data/heaven_4.0.cfg\" -system_script \"heaven/unigine.cpp\" -sound_app \"openal\" -video_multisample 0 -video_fullscreen 0 -video_mode 6 -extern_plugin \",GPUMonitor\"",
+      "options": { "api": "DirectX 11", "quality": "Ultra", "tessellation": "Extreme" },
       "durationSeconds": 0,
-      "windowTitle": "Heaven",
+      // Title is "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; durationSeconds 0 waits up to 10 min for results.
+      "windowTitle": "Unigine Heaven Benchmark 4.0",
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 120,
       "localFolder": "D:\\GpuBench\\Heaven",

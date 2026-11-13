@@ -4,7 +4,7 @@ using GpuBenchRunner.Core.Jobs;
 namespace GpuBenchRunner.App;
 
 /// <summary>
-/// One step in the form: checkbox, executable path with Browse, output folder with Browse, the target subfolder
+/// One step in the form: checkbox, executable path with Browse, output folder with Browse and Open, the target subfolder
 /// preview and the step's state. Steps not built yet (OCCT, Heaven before M2) are shown disabled.
 /// </summary>
 internal sealed class StepRow
@@ -26,6 +26,7 @@ internal sealed class StepRow
         BrowseExe = new Button { Text = "Browse…", AutoSize = true, Enabled = implemented };
         Folder = new TextBox { Text = config.LocalFolder, Dock = DockStyle.Fill, Enabled = implemented };
         BrowseFolder = new Button { Text = "Browse…", AutoSize = true, Enabled = implemented };
+        OpenFolder = new Button { Text = "Open", AutoSize = true, Enabled = implemented };
         // Fixed-size labels: an auto-sized label grows with the card name as you type and makes the whole table
         // (and the path fields) widen. Long text is cut with "…" and shown in full as a tooltip.
         Target = new Label
@@ -61,6 +62,9 @@ internal sealed class StepRow
 
     public Button BrowseFolder { get; }
 
+    /// <summary>Opens the output folder (the card's subfolder when it exists) in Explorer.</summary>
+    public Button OpenFolder { get; }
+
     public Label Target { get; }
 
     public Label State { get; }
@@ -79,6 +83,8 @@ internal sealed class StepRow
         Check.Enabled = Implemented && !jobRunning;
         var editable = IsChecked && !jobRunning;
         ExePath.Enabled = BrowseExe.Enabled = Folder.Enabled = BrowseFolder.Enabled = editable;
+        // Looking at the screenshots is always fine, even for an unticked step or while a job runs.
+        OpenFolder.Enabled = Implemented;
         Target.Enabled = IsChecked;
         if (Options is not null)
             Options.Enabled = editable;
@@ -103,7 +109,7 @@ internal sealed class StepRow
         };
     }
 
-    /// <summary>Adds the row's controls to a 7-column table at <paramref name="rowIndex"/>.</summary>
+    /// <summary>Adds the row's controls to an 8-column table at <paramref name="rowIndex"/>.</summary>
     public void AddTo(TableLayoutPanel table, int rowIndex)
     {
         table.Controls.Add(Check, 0, rowIndex);
@@ -111,7 +117,8 @@ internal sealed class StepRow
         table.Controls.Add(BrowseExe, 2, rowIndex);
         table.Controls.Add(Folder, 3, rowIndex);
         table.Controls.Add(BrowseFolder, 4, rowIndex);
-        table.Controls.Add(Target, 5, rowIndex);
-        table.Controls.Add(State, 6, rowIndex);
+        table.Controls.Add(OpenFolder, 5, rowIndex);
+        table.Controls.Add(Target, 6, rowIndex);
+        table.Controls.Add(State, 7, rowIndex);
     }
 }

@@ -31,6 +31,23 @@ public sealed class WindowCaptureTests : IDisposable
         Assert.Equal(window, WindowCapture.ClipToWorkArea(window, null));
     }
 
+    [Theory]
+    // OCCT's 1525x900 at 100% on a 1440p screen: kept as is, centred.
+    [InlineData(1525, 900, 0, 0, 2560, 1400, 517, 250, 1525, 900)]
+    // 1525x900 at 150% (2287x1350) on a 1080p TV: shrunk to the usable area.
+    [InlineData(2287, 1350, 0, 0, 1920, 1020, 0, 0, 1920, 1020)]
+    // 125% on 1080p: the width fits, the height is cut to the usable area.
+    [InlineData(1906, 1125, 0, 0, 1920, 1032, 7, 0, 1906, 1032)]
+    // A second monitor to the right with its taskbar on top.
+    [InlineData(1525, 900, 2560, 40, 1920, 1040, 2757, 110, 1525, 900)]
+    public void FitWithin_shrinks_to_the_area_and_centres(
+        int w, int h, int ax, int ay, int aw, int ah, int x, int y, int fw, int fh)
+    {
+        var fitted = WindowCapture.FitWithin(new System.Drawing.Size(w, h), new System.Drawing.Rectangle(ax, ay, aw, ah));
+
+        Assert.Equal(new System.Drawing.Rectangle(x, y, fw, fh), fitted);
+    }
+
     [Fact]
     public void PrepareTarget_creates_missing_folders()
     {

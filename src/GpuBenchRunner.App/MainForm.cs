@@ -1,6 +1,7 @@
 using GpuBenchRunner.App.Hardware;
 using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.GpuZ;
+using GpuBenchRunner.Core.Heaven;
 using GpuBenchRunner.Core.Jobs;
 using GpuBenchRunner.Core.Monitoring;
 using GpuBenchRunner.Core.Naming;
@@ -14,7 +15,7 @@ namespace GpuBenchRunner.App;
 /// </summary>
 internal sealed class MainForm : Form
 {
-    private static readonly string[] ImplementedSteps = ["gpuz", "furmark"];
+    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven"];
 
     private readonly string _userDir = AppPaths.UserDataDir;
     private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
@@ -51,12 +52,33 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = $"GpuBenchRunner {AppInfo.Version}";
-        Width = 1250;
+        Width = 1330;
         Height = 860;
-        MinimumSize = new Size(1000, 700);
+        // Small enough to fit a 1920x1080 screen at 150% scaling (1280x~690 usable in scaled units).
+        MinimumSize = new Size(800, 520);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9f);
+
+        // The text and controls follow the display scale but the window size does not, so size it here: 1330x860 at
+        // 100%, scaled up on a scaled display. When that is larger than the screen (a 1080p TV at 150% needs
+        // 1875x1290), open maximized instead; the console shrinks first.
+        Load += (_, _) =>
+        {
+            var scale = DeviceDpi / 96.0;
+            var area = Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size((int)(800 * scale), (int)(520 * scale));
+            var size = new Size((int)(1330 * scale), (int)(860 * scale));
+            if (size.Width > area.Width || size.Height > area.Height)
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+            else
+            {
+                Size = size;
+                Location = new Point(area.Left + (area.Width - size.Width) / 2, area.Top + (area.Height - size.Height) / 2);
+            }
+        };
 
         _events = new Progress<JobEvent>(OnJobEvent);
 
@@ -145,7 +167,7 @@ internal sealed class MainForm : Form
     private Control BuildSteps()
     {
         var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 7 };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 8 };
         // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
         // a long card name never resizes the table.
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -153,10 +175,11 @@ internal sealed class MainForm : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
 
-        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "Saves into", "State"];
+        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State"];
         for (var i = 0; i < headers.Length; i++)
             table.Controls.Add(new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) }, i, 0);
 
@@ -170,6 +193,8 @@ internal sealed class MainForm : Form
 
             if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
+            else if (step.Id.Equals("heaven", StringComparison.OrdinalIgnoreCase))
+                AddOptionsRow(table, rowIndex++, row.Options = BuildHeavenOptions(step));
 
             row.UpdateEnabled(jobRunning: false);
         }
@@ -180,17 +205,84 @@ internal sealed class MainForm : Form
         table.Controls.Add(_teraBoxBrowse, 2, rowIndex);
         var teraBoxNote = new Label { Text = "Started on launch from M3; its folder backup uploads the synced folders.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
         table.Controls.Add(teraBoxNote, 3, rowIndex);
-        table.SetColumnSpan(teraBoxNote, 4);
+        table.SetColumnSpan(teraBoxNote, 5);
 
         box.Controls.Add(table);
         return box;
     }
 
-    /// <summary>A step's options on their own line under its row (FurMark's VSync now, Heaven's settings in M2).</summary>
+    /// <summary>
+    /// A fixed-height band for a step's options. Not auto-sized, so a long options line never widens the table (and
+    /// the window) the way an auto-sized panel spanning the columns would; anything too long is cut at the edge.
+    /// </summary>
+    private static FlowLayoutPanel OptionsPanel() => new()
+    {
+        AutoSize = false,
+        Height = 30,
+        Dock = DockStyle.Fill,
+        WrapContents = false,
+        Margin = new Padding(0),
+    };
+
+    /// <summary>A step's options on their own line under its row (FurMark's VSync, Heaven's settings).</summary>
     private static void AddOptionsRow(TableLayoutPanel table, int rowIndex, Control options)
     {
         table.Controls.Add(options, 1, rowIndex);
-        table.SetColumnSpan(options, 6);
+        table.SetColumnSpan(options, 7);
+    }
+
+    /// <summary>
+    /// Heaven's API, Quality and Tessellation drop-downs (they differ per GPU). Each change is saved to
+    /// config.local.json; Tessellation is greyed out for DirectX 9, which has none.
+    /// </summary>
+    private Control BuildHeavenOptions(StepConfig heaven)
+    {
+        var api = OptionBox(HeavenSettings.Apis, heaven.GetOption(HeavenSettings.ApiKey, HeavenSettings.DefaultApi));
+        var quality = OptionBox(HeavenSettings.Qualities, heaven.GetOption(HeavenSettings.QualityKey, HeavenSettings.DefaultQuality));
+        var tessellation = OptionBox(HeavenSettings.Tessellations, heaven.GetOption(HeavenSettings.TessellationKey, HeavenSettings.DefaultTessellation));
+
+        void UpdateTessellation() => tessellation.Enabled = HeavenSettings.SupportsTessellation(api.Text);
+        UpdateTessellation();
+        tessellation.EnabledChanged += (_, _) =>
+        {
+            // Re-applies the DirectX 9 rule when the whole options line is re-enabled (step ticked, job ended).
+            if (tessellation.Enabled && !HeavenSettings.SupportsTessellation(api.Text))
+                tessellation.Enabled = false;
+        };
+
+        void Save(string key, ComboBox box)
+        {
+            heaven.Options[key] = box.Text;
+            var options = new System.Text.Json.Nodes.JsonObject();
+            foreach (var (k, v) in heaven.Options)
+                options[k] = v;
+            SaveLocal($"Heaven {key} set to {box.Text}.", () => ConfigLoader.SetLocalStepValue(_userDir, heaven.Id, "options", options));
+        }
+
+        api.SelectedIndexChanged += (_, _) => { UpdateTessellation(); Save(HeavenSettings.ApiKey, api); };
+        quality.SelectedIndexChanged += (_, _) => Save(HeavenSettings.QualityKey, quality);
+        tessellation.SelectedIndexChanged += (_, _) => Save(HeavenSettings.TessellationKey, tessellation);
+
+        var panel = OptionsPanel();
+        panel.Controls.AddRange(
+        [
+            OptionLabel("Heaven API"), api,
+            OptionLabel("Quality"), quality,
+            OptionLabel("Tessellation"), tessellation,
+            new Label { Text = "Set per GPU. 1920x1080 windowed, no AA, stereo 3D or multi-monitor.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 0) },
+        ]);
+        return panel;
+
+        static ComboBox OptionBox(IReadOnlyList<string> values, string selected)
+        {
+            var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+            box.Items.AddRange([.. values]);
+            var index = values.ToList().FindIndex(v => v.Equals(selected, StringComparison.OrdinalIgnoreCase));
+            box.SelectedIndex = index >= 0 ? index : 0;
+            return box;
+        }
+
+        static Label OptionLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(6, 6, 2, 0) };
     }
 
     private Control BuildFurMarkOptions(StepConfig furmark)
@@ -203,7 +295,7 @@ internal sealed class MainForm : Form
             ForeColor = SystemColors.GrayText,
             Margin = new Padding(6, 6, 0, 0),
         };
-        var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        var panel = OptionsPanel();
         panel.Controls.AddRange([_furMarkVsync, note]);
 
         _furMarkVsync.CheckedChanged += (_, _) =>
@@ -233,6 +325,8 @@ internal sealed class MainForm : Form
             row.Folder.Leave += (_, _) => SaveStepSettings(row);
             row.BrowseExe.Click += (_, _) => BrowseExe(row.ExePath, $"Choose the {row.Config.DisplayName} executable", () => SaveStepSettings(row));
             row.BrowseFolder.Click += (_, _) => BrowseFolder(row);
+            row.OpenFolder.Click += (_, _) => OpenFolder(row);
+            _toolTip.SetToolTip(row.OpenFolder, "Open the screenshots folder in Explorer");
         }
 
         _teraBoxPath.Leave += (_, _) => SaveTeraBoxPath();
@@ -475,6 +569,46 @@ internal sealed class MainForm : Form
         SaveStepSettings(row);
     }
 
+    /// <summary>
+    /// Opens the step's synced folder in Explorer: the card's subfolder (e.g. <c>FurMark\GTX 750</c>) when the card is
+    /// filled in and that folder exists, otherwise the output folder itself.
+    /// </summary>
+    private void OpenFolder(StepRow row)
+    {
+        var folder = row.Folder.Text.Trim();
+        if (!Directory.Exists(folder))
+        {
+            _console.Write(ConsoleLevel.Warning, row.Config.Id,
+                string.IsNullOrEmpty(folder) ? "No output folder is set." : $"The output folder does not exist yet: {folder}");
+            return;
+        }
+
+        var target = folder;
+        var card = CurrentCard();
+        if (!string.IsNullOrWhiteSpace(card.Brand) && !string.IsNullOrWhiteSpace(card.Model))
+        {
+            try
+            {
+                var subfolder = Path.GetDirectoryName(Path.Combine(folder, row.Config.BuildRelativeOutputPath(card)));
+                if (Directory.Exists(subfolder))
+                    target = subfolder;
+            }
+            catch (Exception ex) when (ex is FileNameTemplateException or ArgumentException)
+            {
+                // A template problem is shown in the "Saves into" column; open the output folder instead.
+            }
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _console.Write(ConsoleLevel.Warning, row.Config.Id, $"Could not open {target}: {ex.Message}");
+        }
+    }
+
     // ---------------------------------------------------------------- card and validation
 
     private CardInfo CurrentCard() => new(_brand.Text.Trim(), _model.Text.Trim(), _variant.Text.Trim(), _suffix.Text.Trim());
@@ -643,6 +777,8 @@ internal sealed class MainForm : Form
     {
         "gpuz" => new GpuZStep(_dumpCard?.Name),
         "furmark" => new FurMarkStep(),
+        "occt" => new OcctStep(),
+        "heaven" => new HeavenStep(),
         _ => throw new NotSupportedException($"Step '{id}' is not implemented yet."),
     };
 

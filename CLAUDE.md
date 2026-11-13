@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging + first release `v0.1.0` → M2 OCCT + Heaven → M3 start the TeraBox client.
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven → M3 start the TeraBox client.
 
 ## Git workflow
 
@@ -63,10 +63,16 @@ dotnet run --project src/GpuBenchRunner.App
 .\publish.ps1 -Version 0.1.0        # tests, then artifacts\GpuBenchRunner-v0.1.0-win-x64.zip
 ```
 
+Live tests (`tests/.../Live/`) are skipped unless enabled; they drive the real tool and must run elevated, e.g.
+`$env:GPUBENCHRUNNER_LIVE_OCCT = 'I:\Tools\OCCT\OCCT.exe'; dotnet test --filter LiveOcct` from an admin shell. The
+OCCT one opens OCCT 1100 px wide so the hardware bar overflows, checks the step's scroll reaches the right end, and
+restores OCCT.config.json; it never starts a stress test.
+
 The app's manifest is `requireAdministrator` (GPU-Z needs admin), so every launch shows a UAC prompt the user must
 approve, and a non-elevated Claude session cannot type into or click the elevated window (UIPI). Screenshots of it
-still work. For a live test, ask the user to fill the form and press Start. Never put test settings in the user's
-`%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
+still work. The test host is not DPI aware, so live tests run their body on a thread made PerMonitorV2
+(`DpiAwareness.UsePerMonitorV2OnThisThread`). For a live test, ask the user to fill the form and press Start. Never
+put test settings in the user's `%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
 scratch folder holding a test `config.local.json` before launching the runner for a test.
 
 `Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
@@ -76,7 +82,9 @@ warning breaks the build.
 
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
-  (`Monitoring/`) and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`).
+  (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
+  (`Occt/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`, `HeavenStep`). `InputSender` (Capture/)
+  sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
@@ -141,13 +149,33 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
   (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
-- OCCT 17.1.10: no CLI without an Enterprise license → FlaUI GUI automation, window-relative clicks + Windows OCR as
-  fallback. Free version shows a support pop-up with a countdown before its START enables. Done = "Schedule
-  Completed" / Go Back; scroll the top hardware bar fully right, then crop from the GPU section's separator to the
-  right edge. VRAM errors: still save, log a warning.
-- Heaven: launch `Heaven.exe` with the launcher's args (1920x1080 windowed, no AA/stereo/multi-monitor; API, quality,
-  tessellation from form drop-downs), F9, done when the results dialog appears; save a crop of the dialog (15 px
-  margin) extended up to include the MSI Afterburner overlay.
+- OCCT 17.1.10 (Avalonia; no CLI without an Enterprise license and nothing exposed to UI Automation): `OCCT.exe`
+  needs admin and starts `OCCTGUI.exe` (window "OCCT - Stability Testing since 2003"). Before launch the step closes
+  any open OCCT and writes `StabilitySchedule.Periods[0]` (TestType Vram, Duration, VramConfig.MemoryInPercent) and a
+  1525x900 window into `OCCT.config.json` next to the exe (`OcctConfigFile`). Once the window is up it is set to
+  1525x900 × display scale, shrunk to the monitor's usable area when smaller and centred (`WindowCapture.FitWithinWorkArea`;
+  never stretched past it: wider windows rearrange the Monitoring page and widen the crop; never maximized, which
+  overhangs the screen edges by ~10 px). OCCT's minimum is ~900x705 at 100%: if START would be off screen (175% on
+  1080p) the step fails at once. `OcctLayout` positions are `Spot`s measured at 100% scale and anchored to a window edge, corner or centre
+  (`Resolve` × `GetDpiForWindow`/96), so they hold at any window size and display scale (checked at 1525x900 100% and
+  1920x1020 150%; at 150% OCCT's minimum height makes the window 1057 px, cut off below the screen). Clicks:
+  Stability Test → VRAM → START; the free version's pop-up START turns
+  from dim (44,83,38) to bright green (79,182,58) after ~10 s and is clicked. After duration + 15 s it opens
+  Monitoring, expands the status panel when it is not expanded (expanded = the wide red (206,37,46) Go Back button at
+  the panel's bottom; collapsed it is a slim column, at any width), treats the 5th log icon as "finished" and red status dots as
+  VRAM errors (still saved, warning logged), scrolls the hardware bar right with tilt-wheel scrolls until
+  the scroll thumb (105,105,108, row y 140) touches the track's right end (up to 3 tries; no thumb = bar fits),
+  parks the mouse on the title bar (no tooltip) and crops from the bar's last separator (25,26,32; 2 px, 3 px at 150%, possibly a blended edge at 125%) to the right edge, below the 35 px title bar.
+  Pixel checks always bring OCCT to the front first. If it never finishes, `occt-not-finished.png` is saved next to the
+  staging output. Test OCCT changes with short runs and low VRAM %.
+- Heaven 4.0: `Heaven.exe` (cwd `bin`, `__COMPAT_LAYER=HighDpiAware` so Windows doesn't stretch its 1920x1080 window
+  on a scaled display; `StepProcess.HighDpiAwareLayer`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
+  step's `args` (1920x1080 windowed `-video_mode 6`, no AA/stereo/multi-monitor), `-video_app` and the
+  `QUALITY_*`/`TESSELLATION_*` extern defines from the form (`HeavenSettings`; DirectX 9 forces
+  `TESSELLATION_DISABLED`). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
+  (PostMessage also works), 26 scenes ≈ 4.5 min. `HeavenResults` finds the results dialog by its frame (light edge,
+  dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre; the PNG is the dialog + 15 px
+  margin, extended up to the top of the 3D view (client area; `cropTop` option) to include the Afterburner overlay.
 - Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. Any step crash aborts the whole job and logs
   in red in the console.
 - Staging: steps capture into a staging folder outside the synced master folder (`stagingFolder`, default
