@@ -130,6 +130,11 @@ The process is per-monitor DPI aware (PerMonitorV2). A capture restores the wind
 window never captures the taskbar or an off-screen strip), waits 300 ms to settle, then `CopyFromScreen`s it to
 PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
 
+Scaled displays (e.g. a 1080p TV at 150%) work: FurMark and GPU-Z are DPI aware already; Heaven is started with
+Windows' `HighDpiAware` compatibility layer so its window stays 1920x1080 instead of being stretched; OCCT is sized
+to the screen's usable area and its click and pixel positions are scaled with the window's DPI; the form opens
+maximized when it would not fit.
+
 ## Releases
 
 Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3). Download
