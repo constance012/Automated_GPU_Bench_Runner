@@ -1,6 +1,7 @@
 using GpuBenchRunner.App.Hardware;
 using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.GpuZ;
+using GpuBenchRunner.Core.Heaven;
 using GpuBenchRunner.Core.Jobs;
 using GpuBenchRunner.Core.Monitoring;
 using GpuBenchRunner.Core.Naming;
@@ -14,7 +15,7 @@ namespace GpuBenchRunner.App;
 /// </summary>
 internal sealed class MainForm : Form
 {
-    private static readonly string[] ImplementedSteps = ["gpuz", "furmark"];
+    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "heaven"];
 
     private readonly string _userDir = AppPaths.UserDataDir;
     private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
@@ -170,6 +171,8 @@ internal sealed class MainForm : Form
 
             if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
+            else if (step.Id.Equals("heaven", StringComparison.OrdinalIgnoreCase))
+                AddOptionsRow(table, rowIndex++, row.Options = BuildHeavenOptions(step));
 
             row.UpdateEnabled(jobRunning: false);
         }
@@ -191,6 +194,60 @@ internal sealed class MainForm : Form
     {
         table.Controls.Add(options, 1, rowIndex);
         table.SetColumnSpan(options, 6);
+    }
+
+    /// <summary>
+    /// Heaven's API, Quality and Tessellation drop-downs (they differ per GPU). Each change is saved to
+    /// config.local.json; Tessellation is greyed out for DirectX 9, which has none.
+    /// </summary>
+    private Control BuildHeavenOptions(StepConfig heaven)
+    {
+        var api = OptionBox(HeavenSettings.Apis, heaven.GetOption(HeavenSettings.ApiKey, HeavenSettings.DefaultApi));
+        var quality = OptionBox(HeavenSettings.Qualities, heaven.GetOption(HeavenSettings.QualityKey, HeavenSettings.DefaultQuality));
+        var tessellation = OptionBox(HeavenSettings.Tessellations, heaven.GetOption(HeavenSettings.TessellationKey, HeavenSettings.DefaultTessellation));
+
+        void UpdateTessellation() => tessellation.Enabled = HeavenSettings.SupportsTessellation(api.Text);
+        UpdateTessellation();
+        tessellation.EnabledChanged += (_, _) =>
+        {
+            // Re-applies the DirectX 9 rule when the whole options line is re-enabled (step ticked, job ended).
+            if (tessellation.Enabled && !HeavenSettings.SupportsTessellation(api.Text))
+                tessellation.Enabled = false;
+        };
+
+        void Save(string key, ComboBox box)
+        {
+            heaven.Options[key] = box.Text;
+            var options = new System.Text.Json.Nodes.JsonObject();
+            foreach (var (k, v) in heaven.Options)
+                options[k] = v;
+            SaveLocal($"Heaven {key} set to {box.Text}.", () => ConfigLoader.SetLocalStepValue(_userDir, heaven.Id, "options", options));
+        }
+
+        api.SelectedIndexChanged += (_, _) => { UpdateTessellation(); Save(HeavenSettings.ApiKey, api); };
+        quality.SelectedIndexChanged += (_, _) => Save(HeavenSettings.QualityKey, quality);
+        tessellation.SelectedIndexChanged += (_, _) => Save(HeavenSettings.TessellationKey, tessellation);
+
+        var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        panel.Controls.AddRange(
+        [
+            OptionLabel("Heaven API"), api,
+            OptionLabel("Quality"), quality,
+            OptionLabel("Tessellation"), tessellation,
+            new Label { Text = "Set per GPU. 1920x1080 windowed, no AA, stereo 3D or multi-monitor.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 0) },
+        ]);
+        return panel;
+
+        static ComboBox OptionBox(IReadOnlyList<string> values, string selected)
+        {
+            var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+            box.Items.AddRange([.. values]);
+            var index = values.ToList().FindIndex(v => v.Equals(selected, StringComparison.OrdinalIgnoreCase));
+            box.SelectedIndex = index >= 0 ? index : 0;
+            return box;
+        }
+
+        static Label OptionLabel(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(6, 6, 2, 0) };
     }
 
     private Control BuildFurMarkOptions(StepConfig furmark)
@@ -643,6 +700,7 @@ internal sealed class MainForm : Form
     {
         "gpuz" => new GpuZStep(_dumpCard?.Name),
         "furmark" => new FurMarkStep(),
+        "heaven" => new HeavenStep(),
         _ => throw new NotSupportedException($"Step '{id}' is not implemented yet."),
     };
 
