@@ -15,7 +15,7 @@ namespace GpuBenchRunner.App;
 /// </summary>
 internal sealed class MainForm : Form
 {
-    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "heaven"];
+    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven"];
 
     private readonly string _userDir = AppPaths.UserDataDir;
     private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
@@ -700,6 +700,7 @@ internal sealed class MainForm : Form
     {
         "gpuz" => new GpuZStep(_dumpCard?.Name),
         "furmark" => new FurMarkStep(),
+        "occt" => new OcctStep(),
         "heaven" => new HeavenStep(),
         _ => throw new NotSupportedException($"Step '{id}' is not implemented yet."),
     };
