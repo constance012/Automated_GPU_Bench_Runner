@@ -52,7 +52,7 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = $"GpuBenchRunner {AppInfo.Version}";
-        Width = 1250;
+        Width = 1330;
         Height = 860;
         // Small enough to fit a 1920x1080 screen at 150% scaling (1280x~690 usable in scaled units).
         MinimumSize = new Size(800, 520);
@@ -60,7 +60,7 @@ internal sealed class MainForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9f);
 
-        // The text and controls follow the display scale but the window size does not, so size it here: 1250x860 at
+        // The text and controls follow the display scale but the window size does not, so size it here: 1330x860 at
         // 100%, scaled up on a scaled display. When that is larger than the screen (a 1080p TV at 150% needs
         // 1875x1290), open maximized instead; the console shrinks first.
         Load += (_, _) =>
@@ -68,7 +68,7 @@ internal sealed class MainForm : Form
             var scale = DeviceDpi / 96.0;
             var area = Screen.FromControl(this).WorkingArea;
             MinimumSize = new Size((int)(800 * scale), (int)(520 * scale));
-            var size = new Size((int)(1250 * scale), (int)(860 * scale));
+            var size = new Size((int)(1330 * scale), (int)(860 * scale));
             if (size.Width > area.Width || size.Height > area.Height)
             {
                 WindowState = FormWindowState.Maximized;
@@ -167,7 +167,7 @@ internal sealed class MainForm : Form
     private Control BuildSteps()
     {
         var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 7 };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 8 };
         // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
         // a long card name never resizes the table.
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -175,10 +175,11 @@ internal sealed class MainForm : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
 
-        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "Saves into", "State"];
+        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State"];
         for (var i = 0; i < headers.Length; i++)
             table.Controls.Add(new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) }, i, 0);
 
@@ -204,7 +205,7 @@ internal sealed class MainForm : Form
         table.Controls.Add(_teraBoxBrowse, 2, rowIndex);
         var teraBoxNote = new Label { Text = "Started on launch from M3; its folder backup uploads the synced folders.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
         table.Controls.Add(teraBoxNote, 3, rowIndex);
-        table.SetColumnSpan(teraBoxNote, 4);
+        table.SetColumnSpan(teraBoxNote, 5);
 
         box.Controls.Add(table);
         return box;
@@ -227,7 +228,7 @@ internal sealed class MainForm : Form
     private static void AddOptionsRow(TableLayoutPanel table, int rowIndex, Control options)
     {
         table.Controls.Add(options, 1, rowIndex);
-        table.SetColumnSpan(options, 6);
+        table.SetColumnSpan(options, 7);
     }
 
     /// <summary>
@@ -324,6 +325,8 @@ internal sealed class MainForm : Form
             row.Folder.Leave += (_, _) => SaveStepSettings(row);
             row.BrowseExe.Click += (_, _) => BrowseExe(row.ExePath, $"Choose the {row.Config.DisplayName} executable", () => SaveStepSettings(row));
             row.BrowseFolder.Click += (_, _) => BrowseFolder(row);
+            row.OpenFolder.Click += (_, _) => OpenFolder(row);
+            _toolTip.SetToolTip(row.OpenFolder, "Open the screenshots folder in Explorer");
         }
 
         _teraBoxPath.Leave += (_, _) => SaveTeraBoxPath();
@@ -564,6 +567,46 @@ internal sealed class MainForm : Form
             return;
         row.Folder.Text = dialog.SelectedPath;
         SaveStepSettings(row);
+    }
+
+    /// <summary>
+    /// Opens the step's synced folder in Explorer: the card's subfolder (e.g. <c>FurMark\GTX 750</c>) when the card is
+    /// filled in and that folder exists, otherwise the output folder itself.
+    /// </summary>
+    private void OpenFolder(StepRow row)
+    {
+        var folder = row.Folder.Text.Trim();
+        if (!Directory.Exists(folder))
+        {
+            _console.Write(ConsoleLevel.Warning, row.Config.Id,
+                string.IsNullOrEmpty(folder) ? "No output folder is set." : $"The output folder does not exist yet: {folder}");
+            return;
+        }
+
+        var target = folder;
+        var card = CurrentCard();
+        if (!string.IsNullOrWhiteSpace(card.Brand) && !string.IsNullOrWhiteSpace(card.Model))
+        {
+            try
+            {
+                var subfolder = Path.GetDirectoryName(Path.Combine(folder, row.Config.BuildRelativeOutputPath(card)));
+                if (Directory.Exists(subfolder))
+                    target = subfolder;
+            }
+            catch (Exception ex) when (ex is FileNameTemplateException or ArgumentException)
+            {
+                // A template problem is shown in the "Saves into" column; open the output folder instead.
+            }
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _console.Write(ConsoleLevel.Warning, row.Config.Id, $"Could not open {target}: {ex.Message}");
+        }
     }
 
     // ---------------------------------------------------------------- card and validation
