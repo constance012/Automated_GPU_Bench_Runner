@@ -155,6 +155,10 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
   (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
+  The PNG is only the "Demo monitor" side panel (`FurMarkPanel`): its orange (204,102,0) title bar, searched below the
+  client top (the Windows title bar may be orange too), gives the left/right edges and the top (bar excluded); its text
+  is plain grey (204,204,204) or white, and the last grey row before a gap of 80 px × scale is the bottom (+8 px; the
+  panel's darkened background runs further down). Not found → the whole window is saved with a warning.
 - OCCT 17.1.10 (Avalonia; no CLI without an Enterprise license and nothing exposed to UI Automation): `OCCT.exe`
   needs admin and starts `OCCTGUI.exe` (window "OCCT - Stability Testing since 2003"). Before launch the step closes
   any open OCCT and writes `StabilitySchedule.Periods[0]` (TestType Vram, Duration, VramConfig.MemoryInPercent) and a
