@@ -6,21 +6,32 @@ namespace GpuBenchRunner.Core.Steps;
 public static class StepProcess
 {
     /// <summary>
-    /// Starts the step's <c>exePath</c> with its <c>args</c> (plus <paramref name="extraArgs"/> from form options)
-    /// and tracks it as the main process.
+    /// Windows compatibility setting that makes a DPI-unaware program draw in real pixels instead of being stretched
+    /// on a scaled display (the "High DPI scaling override: Application" option), for this one process only.
     /// </summary>
-    public static Process Start(StepContext context, string? extraArgs = null)
+    public const string HighDpiAwareLayer = "HighDpiAware";
+
+    /// <summary>
+    /// Starts the step's <c>exePath</c> with its <c>args</c> (plus <paramref name="extraArgs"/> from form options)
+    /// and tracks it as the main process. <paramref name="compatLayer"/> (e.g. <see cref="HighDpiAwareLayer"/>) is
+    /// applied to that process through <c>__COMPAT_LAYER</c>, without touching the registry.
+    /// </summary>
+    public static Process Start(StepContext context, string? extraArgs = null, string? compatLayer = null)
     {
         var config = context.Config;
         if (!File.Exists(config.ExePath))
             throw new FileNotFoundException($"{config.DisplayName} not found at '{config.ExePath}'.", config.ExePath);
 
         var args = string.Join(' ', new[] { config.Args, extraArgs }.Where(a => !string.IsNullOrWhiteSpace(a)));
-        var process = Process.Start(new ProcessStartInfo(config.ExePath, args)
+        var startInfo = new ProcessStartInfo(config.ExePath, args)
         {
             WorkingDirectory = Path.GetDirectoryName(config.ExePath) ?? string.Empty,
             UseShellExecute = false,
-        }) ?? throw new InvalidOperationException($"Could not start {config.ExePath}.");
+        };
+        if (!string.IsNullOrWhiteSpace(compatLayer))
+            startInfo.Environment["__COMPAT_LAYER"] = compatLayer;
+
+        var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Could not start {config.ExePath}.");
 
         context.TrackProcess(process, isMain: true);
         context.Info($"Started {Path.GetFileName(config.ExePath)} {args} (PID {process.Id}).".Replace("  ", " "));
