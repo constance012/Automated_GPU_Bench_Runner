@@ -76,7 +76,9 @@ warning breaks the build.
 
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
-  (`Monitoring/`) and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`).
+  (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
+  (`Occt/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`, `HeavenStep`). `InputSender` (Capture/)
+  sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
@@ -141,13 +143,23 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
   (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
-- OCCT 17.1.10: no CLI without an Enterprise license → FlaUI GUI automation, window-relative clicks + Windows OCR as
-  fallback. Free version shows a support pop-up with a countdown before its START enables. Done = "Schedule
-  Completed" / Go Back; scroll the top hardware bar fully right, then crop from the GPU section's separator to the
-  right edge. VRAM errors: still save, log a warning.
-- Heaven: launch `Heaven.exe` with the launcher's args (1920x1080 windowed, no AA/stereo/multi-monitor; API, quality,
-  tessellation from form drop-downs), F9, done when the results dialog appears; save a crop of the dialog (15 px
-  margin) extended up to include the MSI Afterburner overlay.
+- OCCT 17.1.10 (Avalonia; no CLI without an Enterprise license and nothing exposed to UI Automation): `OCCT.exe`
+  needs admin and starts `OCCTGUI.exe` (window "OCCT - Stability Testing since 2003"). Before launch the step closes
+  any open OCCT and writes `StabilitySchedule.Periods[0]` (TestType Vram, Duration, VramConfig.MemoryInPercent) and a
+  1525x900 window into `OCCT.config.json` next to the exe (`OcctConfigFile`). Then it clicks positions from
+  `OcctLayout` (measured at 1525x900, scaled): Stability Test → VRAM → START; the free version's pop-up START turns
+  from dim (44,83,38) to bright green (79,182,58) after ~10 s and is clicked. After duration + 15 s it opens
+  Monitoring, expands the status panel if collapsed, treats the 5th log icon as "finished" and red status dots as
+  VRAM errors (still saved, warning logged), scrolls the hardware bar right, parks the mouse on the title bar (no
+  tooltip) and crops from the bar's last 2 px separator (25,26,32) to the right edge, below the 35 px title bar.
+  Pixel checks always bring OCCT to the front first. Test OCCT changes with short runs and low VRAM %.
+- Heaven 4.0: `Heaven.exe` (cwd `bin`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
+  step's `args` (1920x1080 windowed `-video_mode 6`, no AA/stereo/multi-monitor), `-video_app` and the
+  `QUALITY_*`/`TESSELLATION_*` extern defines from the form (`HeavenSettings`; DirectX 9 forces
+  `TESSELLATION_DISABLED`). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
+  (PostMessage also works), 26 scenes ≈ 4.5 min. `HeavenResults` finds the results dialog by its frame (light edge,
+  dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre; the PNG is the dialog + 15 px
+  margin, extended up to the top of the 3D view (client area; `cropTop` option) to include the Afterburner overlay.
 - Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. Any step crash aborts the whole job and logs
   in red in the console.
 - Staging: steps capture into a staging folder outside the synced master folder (`stagingFolder`, default
