@@ -51,6 +51,34 @@ public static class WindowCapture
     internal static Rectangle ClipToWorkArea(Rectangle window, Rectangle? workArea) =>
         workArea is { } area ? Rectangle.Intersect(window, area) : window;
 
+    /// <summary>The window's display scale: 1.0 at 100%, 1.5 at 150% (from the DPI Windows uses for it).</summary>
+    public static double GetScale(IntPtr hWnd)
+    {
+        var dpi = NativeMethods.GetDpiForWindow(hWnd);
+        return dpi == 0 ? 1.0 : dpi / 96.0;
+    }
+
+    /// <summary>
+    /// Restores the window and sizes it to exactly its monitor's usable area (screen minus taskbar), so it fits at any
+    /// resolution or display scale. Unlike maximizing, this leaves no part of the window hanging past the screen
+    /// edges, so positions measured from the window's edges match what is on screen. Returns the new bounds.
+    /// </summary>
+    public static Rectangle FitToWorkArea(IntPtr hWnd)
+    {
+        return GetWorkArea(hWnd) is { } area ? SetBounds(hWnd, area) : GetVisibleBounds(hWnd);
+    }
+
+    /// <summary>Restores the window and moves it to <paramref name="bounds"/> (screen pixels). Returns the new bounds.</summary>
+    public static Rectangle SetBounds(IntPtr hWnd, Rectangle bounds)
+    {
+        NativeMethods.ShowWindow(hWnd, SW_RESTORE);
+        NativeMethods.SetWindowPos(hWnd, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+            NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+        return GetVisibleBounds(hWnd);
+    }
+
+    private const int SW_RESTORE = 9;
+
     /// <summary>Screen position of the window's client area (below the title bar), in physical pixels.</summary>
     public static Point GetClientOrigin(IntPtr hWnd)
     {
