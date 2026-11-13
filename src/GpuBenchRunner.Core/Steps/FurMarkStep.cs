@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using GpuBenchRunner.Core.Capture;
+using GpuBenchRunner.Core.FurMark;
 
 namespace GpuBenchRunner.Core.Steps;
 
@@ -73,10 +74,36 @@ public sealed partial class FurMarkStep : IBenchmarkStep
         context.Info("Timer finished.");
     }
 
-    public Task<string> CaptureAsync(StepContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves FurMark's "Demo monitor" side panel (elapsed time, FPS, each GPU's temperature, usage and VRAM), found by
+    /// <see cref="FurMarkPanel"/>; the whole window when the panel cannot be found.
+    /// </summary>
+    public async Task<string> CaptureAsync(StepContext context, CancellationToken cancellationToken)
     {
         context.ThrowIfCrashed();
-        return WindowCapture.CaptureToPngAsync(context.MainWindow, context.OutputPath, cancellationToken: cancellationToken);
+        var window = context.MainWindow;
+        DpiAwareness.EnsurePerMonitorV2();
+        WindowCapture.BringToFront(window);
+        await Task.Delay(WindowCapture.DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
+
+        using var frame = WindowCapture.CaptureBitmap(window, out var screen);
+        var clientTop = WindowCapture.GetClientOrigin(window).Y - screen.Y;
+        var panel = FurMarkPanel.Find(frame, clientTop, WindowCapture.GetScale(window));
+
+        WindowCapture.PrepareTarget(context.OutputPath);
+        if (panel is { } area)
+        {
+            using var cropped = frame.Clone(area, frame.PixelFormat);
+            cropped.Save(context.OutputPath, System.Drawing.Imaging.ImageFormat.Png);
+            context.Info($"Saved FurMark's side panel ({area.Width}x{area.Height} px).");
+        }
+        else
+        {
+            frame.Save(context.OutputPath, System.Drawing.Imaging.ImageFormat.Png);
+            context.Warn("FurMark's side panel was not found; the whole window is saved instead.");
+        }
+
+        return context.OutputPath;
     }
 
     /// <summary>The spec kills FurMark after the capture; the runner's KillTrackedProcesses does it right after.</summary>
