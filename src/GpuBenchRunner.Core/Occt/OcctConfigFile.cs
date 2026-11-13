@@ -43,10 +43,33 @@ public static class OcctConfigFile
         vram["MemoryMemUnit"] = "Percent";
         vram["MemoryInPercent"] = Math.Clamp(memoryPercent, 1, 100);
 
-        root["WindowWidth"] = WindowWidth;
-        root["WindowHeight"] = WindowHeight;
-        root["WindowState"] = 0;
+        SetWindow(root, WindowWidth, WindowHeight);
+        Save(root, configPath);
+        return true;
+    }
 
+    /// <summary>
+    /// Sets only OCCT's window size (not maximized). Used by the live test to make the hardware bar overflow; the step
+    /// itself always uses <see cref="WindowWidth"/> x <see cref="WindowHeight"/>. Returns false when the file is missing.
+    /// </summary>
+    public static bool SetWindowSize(string configPath, int width, int height)
+    {
+        if (!File.Exists(configPath) || JsonNode.Parse(File.ReadAllText(configPath)) is not JsonObject root)
+            return false;
+        SetWindow(root, width, height);
+        Save(root, configPath);
+        return true;
+    }
+
+    private static void SetWindow(JsonObject root, int width, int height)
+    {
+        root["WindowWidth"] = width;
+        root["WindowHeight"] = height;
+        root["WindowState"] = 0;
+    }
+
+    private static void Save(JsonObject root, string configPath)
+    {
         var temp = configPath + ".tmp";
         // Relaxed escaping keeps OCCT's sensor names readable ("+5V" instead of "+5V").
         File.WriteAllText(temp, root.ToJsonString(new JsonSerializerOptions
@@ -55,6 +78,5 @@ public static class OcctConfigFile
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         }));
         File.Move(temp, configPath, overwrite: true);
-        return true;
     }
 }

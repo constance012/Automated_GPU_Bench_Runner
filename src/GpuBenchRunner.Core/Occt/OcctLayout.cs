@@ -39,13 +39,17 @@ public static class OcctLayout
     private static readonly Rectangle FinishedIcon = Rectangle.FromLTRB(1008, 482, 1034, 506);
     private static readonly Rectangle StatusDots = Rectangle.FromLTRB(1025, 175, 1088, 238);
     private const int BarTop = 40;
-    private const int BarBottom = 140;
+    private const int BarBottom = 135;
+    private const int ScrollBarRow = 140;
+    private const int ScrollTrackMargin = 16;
+    private const int MinThumbRun = 8;
 
     private static readonly Color Green = Color.FromArgb(79, 182, 58);
     private static readonly Color DimGreen = Color.FromArgb(44, 83, 38);
     private static readonly Color ChartTeal = Color.FromArgb(18, 77, 99);
     private static readonly Color Bar = Color.FromArgb(48, 48, 53);
     private static readonly Color Separator = Color.FromArgb(25, 26, 32);
+    private static readonly Color Thumb = Color.FromArgb(105, 105, 108);
 
     public static Point Scale(Point reference, Size actual) =>
         new(reference.X * actual.Width / Reference.Width, reference.Y * actual.Height / Reference.Height);
@@ -103,6 +107,48 @@ public static class OcctLayout
         return Rectangle.FromLTRB(left, top, frame.Width, frame.Height);
     }
 
+    /// <summary>
+    /// The hardware bar's scroll thumb (left and right x), or null when the bar fits and shows no scroll bar. The thumb
+    /// is a grey (105,105,108) strip on the bar's bottom row; the track has the bar's own colour.
+    /// </summary>
+    public static (int Left, int Right)? FindScrollThumb(Bitmap frame)
+    {
+        var y = ScrollBarRow * frame.Height / Reference.Height;
+        int? left = null;
+        int? right = null;
+        var run = 0;
+
+        for (var x = 0; x < frame.Width; x++)
+        {
+            if (Near(frame.GetPixel(x, y), Thumb, 10))
+            {
+                run++;
+                if (run == MinThumbRun)
+                {
+                    left ??= x - MinThumbRun + 1;
+                    right = x;
+                }
+                else if (run > MinThumbRun)
+                {
+                    right = x;
+                }
+            }
+            else
+            {
+                run = 0;
+            }
+        }
+
+        return left is null || right is null ? null : (left.Value, right.Value);
+    }
+
+    /// <summary>
+    /// True when the hardware bar shows its right end: no scroll bar at all, or the thumb touches the track's right
+    /// end (16 px from the window edge, like its left end).
+    /// </summary>
+    public static bool IsBarScrolledRight(Bitmap frame) =>
+        FindScrollThumb(frame) is not { } thumb || thumb.Right >= frame.Width - ScrollTrackMargin - 4;
+
     /// <summary>x of the rightmost 2 px dark separator line in the hardware bar, or null.</summary>
     public static int? FindGpuSeparator(Bitmap frame)
     {
@@ -111,7 +157,8 @@ public static class OcctLayout
         var rows = Enumerable.Range(0, 11).Select(i => top + (bottom - top) * i / 10).ToList();
         int? best = null;
 
-        for (var x = frame.Width / 5; x < frame.Width - frame.Width / 5; x++)
+        // Whole width: once the bar is scrolled right, the GPU section's separator can sit far to the left.
+        for (var x = 2; x < frame.Width - 3; x++)
         {
             // A separator column is dark with bar colour on both sides, in most sampled rows (the overlay of other
             // tools may cover a few).

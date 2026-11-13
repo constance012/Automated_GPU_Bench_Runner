@@ -137,13 +137,8 @@ public sealed class OcctStep : IBenchmarkStep
         context.ThrowIfCrashed();
 
         // The hardware bar scrolls sideways when its sensors do not fit: scroll it fully right first.
-        var bar = Scale(context, OcctLayout.HardwareBar);
-        InputSender.Scroll(context.MainWindow, bar.X, bar.Y, notches: 30, horizontal: true);
-
-        // Park the mouse on the title bar so no sensor tooltip covers the panel, and let any tooltip fade.
-        var park = Scale(context, OcctLayout.ParkMouse);
-        InputSender.MoveTo(context.MainWindow, park.X, park.Y);
-        await Task.Delay(1500, cancellationToken).ConfigureAwait(false);
+        if (!await Task.Run(() => ScrollHardwareBarRight(context.MainWindow), cancellationToken).ConfigureAwait(false))
+            context.Warn("OCCT's hardware bar did not scroll fully right; the GPU section may be cut off.");
 
         using var frame = Capture(context);
         var crop = OcctLayout.CropArea(frame);
@@ -157,6 +152,33 @@ public sealed class OcctStep : IBenchmarkStep
     {
         context.KillTrackedProcesses();
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Scrolls the hardware bar to its right end with tilt-wheel scrolls (up to three tries, checking the scroll
+    /// thumb each time), then parks the mouse on the title bar so no sensor tooltip covers the panel. Returns true when
+    /// the bar shows its right end (or fits and has no scroll bar).
+    /// </summary>
+    internal static bool ScrollHardwareBarRight(IntPtr window)
+    {
+        var size = WindowCapture.GetVisibleBounds(window).Size;
+        var bar = OcctLayout.Scale(OcctLayout.HardwareBar, size);
+        var park = OcctLayout.Scale(OcctLayout.ParkMouse, size);
+        var scrolledRight = false;
+
+        for (var attempt = 0; attempt < 3 && !scrolledRight; attempt++)
+        {
+            InputSender.Scroll(window, bar.X, bar.Y, notches: 30, horizontal: true);
+            InputSender.MoveTo(window, park.X, park.Y);
+            Thread.Sleep(1500); // let the scroll settle and any tooltip fade
+
+            WindowCapture.BringToFront(window);
+            Thread.Sleep(300);
+            using var frame = WindowCapture.CaptureBitmap(window);
+            scrolledRight = OcctLayout.IsBarScrolledRight(frame);
+        }
+
+        return scrolledRight;
     }
 
     /// <summary>Switches to the Monitoring page and expands its status panel (it can open collapsed).</summary>
