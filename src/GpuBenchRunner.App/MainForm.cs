@@ -59,6 +59,7 @@ internal sealed class MainForm : Form
     public MainForm()
     {
         Text = $"GpuBenchRunner {AppInfo.Version}";
+        Icon = LoadAppIcon();
         Width = 1330;
         Height = 860;
         // Small enough to fit a 1920x1080 screen at 150% scaling (1280x~690 usable in scaled units).
@@ -101,6 +102,13 @@ internal sealed class MainForm : Form
 
         Load += async (_, _) => await OnLoadedAsync();
         FormClosing += OnFormClosing;
+    }
+
+    /// <summary>The app icon with every size, so the title bar and taskbar pick a sharp one at any display scale.</summary>
+    private static Icon? LoadAppIcon()
+    {
+        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("GpuBenchRunner.app.ico");
+        return stream is null ? null : new Icon(stream);
     }
 
     private static ComboBox CardField() => new()
