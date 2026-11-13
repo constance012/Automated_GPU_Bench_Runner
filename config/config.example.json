@@ -60,7 +60,8 @@
       "args": "-project_name \"Heaven\" -data_path \"../\" -engine_config \"../data/heaven_4.0.cfg\" -system_script \"heaven/unigine.cpp\" -sound_app \"openal\" -video_multisample 0 -video_fullscreen 0 -video_mode 6 -extern_plugin \",GPUMonitor\"",
       "options": { "api": "DirectX 11", "quality": "Ultra", "tessellation": "Extreme" },
       "durationSeconds": 0,
-      "windowTitle": "Heaven",
+      // Title is "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; durationSeconds 0 waits up to 10 min for results.
+      "windowTitle": "Unigine Heaven Benchmark 4.0",
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 120,
       "localFolder": "D:\\GpuBench\\Heaven",
