@@ -176,8 +176,13 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   (PostMessage also works), 26 scenes ≈ 4.5 min. `HeavenResults` finds the results dialog by its frame (light edge,
   dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre; the PNG is the dialog + 15 px
   margin, extended up to the top of the 3D view (client area; `cropTop` option) to include the Afterburner overlay.
-- Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. Any step crash aborts the whole job and logs
-  in red in the console.
+- Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. It reads the "GPU Core" temperature of every
+  GPU except integrated ones (`GpuReadings.Watched`: the iGPU names come from the GPU-Z dump; without a dump Intel GPUs
+  are skipped next to NVIDIA/AMD) and acts on the hottest, never an average, so an SLI pair or a dual-GPU card (GTX 690)
+  can't hide a hot die. Same-named GPUs are labelled "#1", "#2" (`GpuReadings.Label`); the tile and the messages name
+  the hottest and say "hottest of N GPUs". With several discrete GPUs in the dump the form and the GPU-Z screenshot use
+  the first one GPU-Z lists, and a console warning says so. Any step crash aborts the whole job and logs in red in the
+  console.
 - Staging: steps capture into a staging folder outside the synced master folder (`stagingFolder`, default
   `%LocalAppData%\GpuBenchRunner\staging`). The runner moves the PNGs to their final paths only after every checked
   step finishes; a crash, watchdog abort or Cancel moves nothing. The next job clears staging.
