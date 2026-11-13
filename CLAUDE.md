@@ -88,8 +88,14 @@ warning breaks the build.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
-- **GpuBenchRunner.Upload** (`net8.0`) only exposes `IUploader`, unused for now: the TeraBox desktop client's folder
-  backup does the upload and the app just starts the client (`teraBox.clientExePath`). No Playwright/web upload.
+- **GpuBenchRunner.Upload** (`net8.0`) holds `TeraBoxClient` and `IUploader` (unused): the TeraBox desktop client's
+  folder backup does the upload and the app only starts the client (`teraBox.clientExePath`). No Playwright/web upload.
+  TeraBox is `terabox.exe` (launcher) + `teraboxunite.exe` (app); it counts as running when a process from the client's
+  folder named like the launcher runs, except helpers (`TeraBoxWebService.exe` starts at Windows sign-in without the
+  client). The elevated runner starts it through `explorer.exe "<path>"` so it runs as the signed-in user, not admin.
+  The form starts it on launch, when its path is chosen and after each passed job, waits up to 30 s for it, checks it
+  every 15 s without starting it, and shows the state on the TeraBox row; a missing or stopped client is a console
+  warning, never a job failure.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
