@@ -58,12 +58,17 @@ public sealed class OcctStep : IBenchmarkStep
         context.Info($"Window found: \"{window.Title}\".");
         await context.WaitWatchingAsync(StartupTime, cancellationToken).ConfigureAwait(false);
 
-        // Sized to the usable screen, OCCT always fits whatever the resolution and display scale (a 1525x900 window is
-        // 2287x1350 pixels at 150%, larger than a 1080p screen). Not maximized: a maximized OCCT hangs ~10 px past every
-        // screen edge, which would shift every position. The layout follows the window's edges.
-        var bounds = WindowCapture.FitToWorkArea(context.MainWindow);
+        // The size every position was measured at (1525x900 at 100%), times the display scale, shrunk to the usable
+        // screen when that is smaller (a 1080p TV at 150%). OCCT's Monitoring page rearranges its status panel in much
+        // wider windows, and the crop would take in more charts, so the window is never stretched past it. Not
+        // maximized: a maximized OCCT hangs ~10 px past every screen edge. The layout follows the window's edges.
+        var scale = ScaleOf(context);
+        WindowCapture.FitWithinWorkArea(context.MainWindow, new Size(
+            (int)Math.Round(OcctConfigFile.WindowWidth * scale), (int)Math.Round(OcctConfigFile.WindowHeight * scale)));
         await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
-        context.Info($"OCCT sized to the screen: {bounds.Width}x{bounds.Height} px at {WindowCapture.GetScale(context.MainWindow) * 100:0}% scale.");
+        var bounds = WindowCapture.GetVisibleBounds(context.MainWindow);
+        context.Info($"OCCT window: {bounds.Width}x{bounds.Height} px at {scale * 100:0}% display scale.");
+        EnsureStartIsOnScreen(context, bounds, scale);
 
         Click(context, OcctLayout.StabilityTest);
         await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
@@ -117,28 +122,51 @@ public sealed class OcctStep : IBenchmarkStep
     public async Task WaitDoneAsync(StepContext context, CancellationToken cancellationToken)
     {
         await context.WaitWatchingAsync(Duration(context) + FinishMargin, cancellationToken, countdown: true).ConfigureAwait(false);
-        await ShowMonitoringAsync(context, cancellationToken).ConfigureAwait(false);
+        Click(context, OcctLayout.Monitoring);
+        await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
 
         var deadline = DateTime.UtcNow + FinishTimeout;
+        var expandClicks = 0;
         while (true)
         {
+            var scale = ScaleOf(context);
+            var window = WindowCapture.GetVisibleBounds(context.MainWindow).Size;
+            bool expanded, finished = false, errors = false;
             using (var frame = Capture(context))
             {
-                if (OcctLayout.IsFinished(frame, ScaleOf(context)))
+                expanded = OcctLayout.IsPanelExpanded(frame, scale, window);
+                if (expanded)
                 {
-                    if (OcctLayout.HasErrors(frame, ScaleOf(context)))
-                        context.Warn("OCCT reports VRAM errors (red status). The screenshot is still saved.");
-                    else
-                        context.Success("OCCT finished: no errors detected.");
-                    return;
+                    finished = OcctLayout.IsFinished(frame, scale);
+                    errors = finished && OcctLayout.HasErrors(frame, scale);
                 }
+            }
+
+            if (finished)
+            {
+                if (errors)
+                    context.Warn("OCCT reports VRAM errors (red status). The screenshot is still saved.");
+                else
+                    context.Success("OCCT finished: no errors detected.");
+                return;
             }
 
             if (DateTime.UtcNow > deadline)
             {
                 var debug = SaveDebugFrame(context, "occt-not-finished.png");
-                throw new TimeoutException($"OCCT did not show the test as finished. What OCCT showed: {debug}");
+                var what = expanded ? "did not show the test as finished" : "kept its status panel collapsed";
+                throw new TimeoutException($"OCCT {what}. What OCCT showed: {debug}");
             }
+
+            // The status panel can open collapsed (OCCT remembers it): open it with its side tab.
+            if (!expanded && expandClicks++ < 3)
+            {
+                context.Info("Expanding OCCT's status panel.");
+                Click(context, OcctLayout.ExpandPanel);
+                await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
             await context.WaitWatchingAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
         }
     }
@@ -193,20 +221,23 @@ public sealed class OcctStep : IBenchmarkStep
         return scrolledRight;
     }
 
-    /// <summary>Switches to the Monitoring page and expands its status panel (it can open collapsed).</summary>
-    private static async Task ShowMonitoringAsync(StepContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// OCCT will not shrink below about 900x705 at 100% scale. At a high display scale on a small screen (175% on 1080p)
+    /// that is taller than the screen and the START button ends up below it: stop with a clear message instead of
+    /// clicking off screen.
+    /// </summary>
+    private static void EnsureStartIsOnScreen(StepContext context, Rectangle bounds, double scale)
     {
-        Click(context, OcctLayout.Monitoring);
-        await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
+        if (WindowCapture.GetWorkArea(context.MainWindow) is not { } area)
+            return;
+        var start = OcctLayout.Resolve(OcctLayout.Start, bounds.Size, scale);
+        if (bounds.Y + start.Y < area.Bottom)
+            return;
 
-        bool collapsed;
-        using (var frame = Capture(context))
-            collapsed = OcctLayout.IsPanelCollapsed(frame, ScaleOf(context));
-        if (collapsed)
-        {
-            Click(context, OcctLayout.ExpandPanel);
-            await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
-        }
+        throw new InvalidOperationException(
+            $"OCCT's window is {bounds.Height} px tall at {scale * 100:0}% display scale, taller than the screen's " +
+            $"{area.Height} px usable height, so its START button is off screen (OCCT cannot be made smaller). " +
+            "Use a lower display scale for the OCCT step (150% or less on a 1080p screen).");
     }
 
     /// <summary>OCCT rewrites its config on exit, so an OCCT left open would undo the settings: close it first.</summary>

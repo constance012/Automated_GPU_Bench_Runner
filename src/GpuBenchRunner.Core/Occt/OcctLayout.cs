@@ -18,6 +18,9 @@ public enum Anchor
     /// <summary>The START button at the bottom of the sidebar.</summary>
     BottomLeft,
 
+    /// <summary>The status panel's Go Back button at the bottom right.</summary>
+    BottomRight,
+
     /// <summary>The status panel and the right end of the hardware bar.</summary>
     TopRight,
 
@@ -67,7 +70,16 @@ public static class OcctLayout
 
     // Samples.
     private static readonly Spot PopupButtonSample = new(Anchor.Center, -62, 312);
-    private static readonly Spot CollapsedPanelSample = new(Anchor.TopRight, 375, 300);
+
+    /// <summary>
+    /// Points on the expanded status panel's wide red Go Back button, clear of its icon and text. Collapsed, the panel
+    /// is a slim column whose only red is a small close button nearer the edge, so these show charts or background.
+    /// </summary>
+    private static readonly Spot[] GoBackSamples =
+    [
+        new(Anchor.BottomRight, 480, 45), new(Anchor.BottomRight, 400, 45),
+        new(Anchor.BottomRight, 480, 35), new(Anchor.BottomRight, 400, 35),
+    ];
 
     /// <summary>The 5th log line's icon: 517..491 from the right edge, 482..506 from the top.</summary>
     private static readonly (int FromRightLeft, int Top, int FromRightRight, int Bottom) FinishedIcon = (517, 482, 491, 506);
@@ -88,7 +100,7 @@ public static class OcctLayout
 
     private static readonly Color Green = Color.FromArgb(79, 182, 58);
     private static readonly Color DimGreen = Color.FromArgb(44, 83, 38);
-    private static readonly Color ChartTeal = Color.FromArgb(18, 77, 99);
+    private static readonly Color ButtonRed = Color.FromArgb(206, 37, 46);
     private static readonly Color Bar = Color.FromArgb(48, 48, 53);
     private static readonly Color Separator = Color.FromArgb(25, 26, 32);
     private static readonly Color Thumb = Color.FromArgb(105, 105, 108);
@@ -104,6 +116,7 @@ public static class OcctLayout
         {
             Anchor.TopLeft => new Point(S(spot.X), S(spot.Y)),
             Anchor.BottomLeft => new Point(S(spot.X), window.Height - S(spot.Y)),
+            Anchor.BottomRight => new Point(window.Width - S(spot.X), window.Height - S(spot.Y)),
             Anchor.TopRight => new Point(window.Width - S(spot.X), S(spot.Y)),
             Anchor.Center => new Point(window.Width / 2 + S(spot.X), window.Height / 2 + S(spot.Y)),
             Anchor.TopCenter => new Point(window.Width / 2 + S(spot.X), S(spot.Y)),
@@ -132,8 +145,12 @@ public static class OcctLayout
         return Near(c, DimGreen, 15) ? OcctPopup.Countdown : OcctPopup.None;
     }
 
-    /// <summary>True when the Monitoring page's status panel is collapsed (charts show where the panel would be).</summary>
-    public static bool IsPanelCollapsed(Bitmap frame, double scale) => Near(Sample(frame, CollapsedPanelSample, scale), ChartTeal, 20);
+    /// <summary>
+    /// True when the Monitoring page's status panel is expanded, recognised by its wide red Go Back button. Pass the
+    /// window's size when it is taller than the capture (the button is measured from the window's bottom).
+    /// </summary>
+    public static bool IsPanelExpanded(Bitmap frame, double scale, Size? window = null) =>
+        GoBackSamples.All(spot => Near(Sample(frame, spot, scale, window), ButtonRed, 25));
 
     /// <summary>
     /// True when the expanded status panel's 5th log line has its status icon ("Schedule Completed" after a clean
@@ -226,18 +243,44 @@ public static class OcctLayout
         for (var x = 2; x < frame.Width - 4; x++)
         {
             // A separator column is dark with bar colour on both sides, in most sampled rows (the overlay of other
-            // tools may cover a few). It is 2 px wide at 100% and 3 px at 150%, so check the next pixel and accept
-            // bar colour either right after it or one further.
-            var hits = rows.Count(y =>
-                Near(frame.GetPixel(x - 1, y), Bar, 6) && Near(frame.GetPixel(x, y), Separator, 8) &&
-                Near(frame.GetPixel(x + 1, y), Separator, 8) &&
-                (Near(frame.GetPixel(x + 2, y), Bar, 6) ||
-                 (Near(frame.GetPixel(x + 2, y), Separator, 8) && Near(frame.GetPixel(x + 3, y), Bar, 6))));
+            // tools may cover a few).
+            var hits = rows.Count(y => IsSeparatorAt(frame, x, y));
             if (hits >= rows.Count / 2)
                 best = x;
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// True when a separator line starts at <paramref name="x"/> on row <paramref name="y"/>: bar colour just left of
+    /// it, then 2 to 4 pixels of separator colour (2 at 100%, 3 at 150%; at in-between scales such as 125% an edge pixel
+    /// can be a blend of separator and bar colour), then bar colour again.
+    /// </summary>
+    private static bool IsSeparatorAt(Bitmap frame, int x, int y)
+    {
+        if (!Near(frame.GetPixel(x - 1, y), Bar, 6))
+            return false;
+
+        var solid = 0;
+        for (var k = 0; k <= 4 && x + k < frame.Width; k++)
+        {
+            var c = frame.GetPixel(x + k, y);
+            if (Near(c, Bar, 6))
+                return k >= 2 && solid >= 1;
+            if (Near(c, Separator, 8))
+                solid++;
+            else if (!IsBetween(c, Separator, Bar))
+                return false;
+        }
+
+        return false;
+    }
+
+    private static bool IsBetween(Color c, Color a, Color b)
+    {
+        static bool In(int v, int p, int q) => v >= Math.Min(p, q) - 4 && v <= Math.Max(p, q) + 4;
+        return In(c.R, a.R, b.R) && In(c.G, a.G, b.G) && In(c.B, a.B, b.B);
     }
 
     private static Color Sample(Bitmap frame, Spot spot, double scale, Size? window = null)
