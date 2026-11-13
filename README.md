@@ -101,7 +101,8 @@ matched by `id`.
 
 Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
-Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`), `stagingFolder` (empty =
+Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
+a dual-GPU card, it watches every non-integrated GPU and acts on the hottest), `stagingFolder` (empty =
 `%LocalAppData%\GpuBenchRunner\staging`) and `teraBox.clientExePath`. Exe paths and output folders picked in the
 form are saved to `config.local.json`; earlier card values are kept in `form-history.json` for autofill. Both live
 in `%LocalAppData%\GpuBenchRunner` with the staging folder, so the runner folder can be replaced or deleted freely.

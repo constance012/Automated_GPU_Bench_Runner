@@ -4,22 +4,25 @@ using LibreHardwareMonitor.Hardware;
 namespace GpuBenchRunner.App.Hardware;
 
 /// <summary>
-/// GPU core temperature from LibreHardwareMonitor (NVIDIA, AMD and Intel). Prefers the GPU whose name matches the
-/// card from the GPU-Z dump, otherwise the first NVIDIA or AMD GPU, otherwise any GPU.
+/// GPU core temperatures from LibreHardwareMonitor (NVIDIA, AMD and Intel). Reads every GPU except integrated ones
+/// (<see cref="GpuReadings.Watched"/>), so an SLI pair or a dual-GPU card reports both GPUs and the watchdog can act
+/// on the hottest.
 /// </summary>
 internal sealed class LibreHardwareMonitorSource : ITemperatureSource
 {
     private readonly Computer _computer = new() { IsGpuEnabled = true };
     private readonly object _lock = new();
-    private IHardware? _gpu;
     private bool _opened;
+    private volatile IReadOnlyCollection<string> _integratedNames = [];
 
-    /// <summary>The card to prefer, e.g. "NVIDIA GeForce GTX 1080 Ti" from the GPU-Z dump.</summary>
-    public string? PreferredGpuName { get; set; }
+    /// <summary>Integrated GPUs from the GPU-Z dump, e.g. "Intel(R) UHD Graphics 730"; these are not watched.</summary>
+    public IReadOnlyCollection<string> IntegratedGpuNames
+    {
+        get => _integratedNames;
+        set => _integratedNames = value.ToArray();
+    }
 
-    public string? GpuName => _gpu?.Name;
-
-    public float? ReadCelsius()
+    public IReadOnlyList<GpuReading> Read()
     {
         lock (_lock)
         {
@@ -29,15 +32,23 @@ internal sealed class LibreHardwareMonitorSource : ITemperatureSource
                 _opened = true;
             }
 
-            _gpu = PickGpu();
-            if (_gpu is null)
-                return null;
+            var gpus = _computer.Hardware
+                .Select(h => (Hardware: h, Vendor: VendorOf(h.HardwareType)))
+                .Where(g => g.Vendor is not null)
+                .ToList();
+            var watched = GpuReadings.Watched(gpus.Select(g => new GpuInfo(g.Hardware.Name, g.Vendor!.Value)).ToList(), _integratedNames);
 
-            _gpu.Update();
-            var sensors = _gpu.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue).ToList();
-            var core = sensors.FirstOrDefault(s => s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
-                       ?? sensors.FirstOrDefault();
-            return core?.Value;
+            // Watched keeps the order and the records of its input, so match them back one by one.
+            var temperatures = new List<(string Name, float? Celsius)>();
+            var used = new HashSet<IHardware>();
+            foreach (var info in watched)
+            {
+                var hardware = gpus.First(g => !used.Contains(g.Hardware) && g.Hardware.Name == info.Name && g.Vendor == info.Vendor).Hardware;
+                used.Add(hardware);
+                temperatures.Add((hardware.Name, CoreTemperature(hardware)));
+            }
+
+            return GpuReadings.Label(temperatures);
         }
     }
 
@@ -51,22 +62,20 @@ internal sealed class LibreHardwareMonitorSource : ITemperatureSource
         }
     }
 
-    private IHardware? PickGpu()
+    private static float? CoreTemperature(IHardware gpu)
     {
-        var gpus = _computer.Hardware
-            .Where(h => h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
-            .ToList();
-
-        if (!string.IsNullOrWhiteSpace(PreferredGpuName))
-        {
-            var match = gpus.FirstOrDefault(g => g.Name.Equals(PreferredGpuName, StringComparison.OrdinalIgnoreCase))
-                        ?? gpus.FirstOrDefault(g => g.Name.Contains(PreferredGpuName, StringComparison.OrdinalIgnoreCase)
-                                                    || PreferredGpuName.Contains(g.Name, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-                return match;
-        }
-
-        return gpus.FirstOrDefault(g => g.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd)
-               ?? gpus.FirstOrDefault();
+        gpu.Update();
+        var sensors = gpu.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value.HasValue).ToList();
+        var core = sensors.FirstOrDefault(s => s.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
+                   ?? sensors.FirstOrDefault();
+        return core?.Value;
     }
+
+    private static GpuVendor? VendorOf(HardwareType type) => type switch
+    {
+        HardwareType.GpuNvidia => GpuVendor.Nvidia,
+        HardwareType.GpuAmd => GpuVendor.Amd,
+        HardwareType.GpuIntel => GpuVendor.Intel,
+        _ => null,
+    };
 }

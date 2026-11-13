@@ -67,19 +67,87 @@ public class TemperatureWatchdogTests
     public void A_failing_sensor_is_logged_not_thrown()
     {
         var events = new List<JobEvent>();
-        var watchdog = new TemperatureWatchdog(new FakeSource(null) { Throws = true }, Config, new SyncProgress(events));
+        var watchdog = new TemperatureWatchdog(new FakeSource { Throws = true }, Config, new SyncProgress(events));
 
         Assert.Equal(TemperatureLevel.Unknown, watchdog.Check());
         Assert.Contains(events.OfType<ConsoleEvent>(), e => e.Message.Contains("Could not read"));
     }
 
-    private sealed class FakeSource(float? celsius) : ITemperatureSource
+    [Fact]
+    public void The_hottest_of_two_GPUs_aborts_even_when_the_first_is_cool()
     {
+        // A GTX 690: two GPUs with the same name; the second die runs hotter.
+        var events = new List<JobEvent>();
+        var source = new FakeSource(("NVIDIA GeForce GTX 690", 70f), ("NVIDIA GeForce GTX 690", 97f));
+        var watchdog = new TemperatureWatchdog(source, Config, new SyncProgress(events));
+        var reasons = new List<string>();
+        watchdog.SetJob(reasons.Add);
+
+        Assert.Equal(TemperatureLevel.Critical, watchdog.Check());
+
+        var reason = Assert.Single(reasons);
+        Assert.Contains("NVIDIA GeForce GTX 690 #2", reason);
+        Assert.Contains("hottest of 2 GPUs", reason);
+        Assert.Contains("97 °C", reason);
+        var reading = Assert.Single(events.OfType<TemperatureEvent>());
+        Assert.Equal(97f, reading.Celsius);
+        Assert.Equal("NVIDIA GeForce GTX 690 #2", reading.GpuLabel);
+        Assert.Equal(2, reading.GpuCount);
+    }
+
+    [Fact]
+    public void Two_cool_GPUs_report_the_hotter_one_and_do_not_abort()
+    {
+        var events = new List<JobEvent>();
+        var source = new FakeSource(("NVIDIA GeForce GTX 1080 Ti", 64f), ("NVIDIA GeForce GTX 750", 41f));
+        var watchdog = new TemperatureWatchdog(source, Config, new SyncProgress(events));
+        var aborted = false;
+        watchdog.SetJob(_ => aborted = true);
+
+        Assert.Equal(TemperatureLevel.Normal, watchdog.Check());
+
+        Assert.False(aborted);
+        var reading = Assert.Single(events.OfType<TemperatureEvent>());
+        Assert.Equal(64f, reading.Celsius);
+        Assert.Equal("NVIDIA GeForce GTX 1080 Ti", reading.GpuLabel);
+    }
+
+    [Fact]
+    public void A_single_GPU_message_keeps_the_short_wording()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(90), Config, new SyncProgress(events));
+        watchdog.SetJob(_ => { });
+
+        watchdog.Check();
+
+        var warning = Assert.Single(events.OfType<ConsoleEvent>());
+        Assert.StartsWith("GPU at 90 °C", warning.Message);
+    }
+
+    [Fact]
+    public void No_sensor_reports_unknown()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(), Config, new SyncProgress(events));
+
+        Assert.Equal(TemperatureLevel.Unknown, watchdog.Check());
+        var reading = Assert.Single(events.OfType<TemperatureEvent>());
+        Assert.Null(reading.Celsius);
+        Assert.Equal(0, reading.GpuCount);
+    }
+
+    private sealed class FakeSource(params (string Name, float? Celsius)[] gpus) : ITemperatureSource
+    {
+        public FakeSource(float? celsius)
+            : this(("Fake GPU", celsius))
+        {
+        }
+
         public bool Throws { get; init; }
 
-        public string? GpuName => "Fake GPU";
-
-        public float? ReadCelsius() => Throws ? throw new InvalidOperationException("sensor gone") : celsius;
+        public IReadOnlyList<GpuReading> Read() =>
+            Throws ? throw new InvalidOperationException("sensor gone") : GpuReadings.Label(gpus);
 
         public void Dispose()
         {

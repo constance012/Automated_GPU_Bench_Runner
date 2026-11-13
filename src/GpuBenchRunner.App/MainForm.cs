@@ -43,6 +43,7 @@ internal sealed class MainForm : Form
     private AppConfig _config = new();
     private FormHistory _history = new();
     private GpuZCard? _dumpCard;
+    private string[] _integratedGpuNames = [];
     private string? _autoSuffix;
     private LibreHardwareMonitorSource? _temperatureSource;
     private TemperatureWatchdog? _watchdog;
@@ -372,7 +373,8 @@ internal sealed class MainForm : Form
 
     private void ShowTemperature(TemperatureEvent e)
     {
-        var gpuName = _temperatureSource?.GpuName;
+        // With several GPUs (SLI, a dual-GPU card) the tile shows the hottest and says which one it is.
+        var which = e.GpuCount > 1 ? $"{e.GpuLabel}, hottest of {e.GpuCount} GPUs" : e.GpuLabel ?? "GPU";
         _temperature.Text = e.Celsius is { } c ? $"GPU {c:0} °C" : "GPU — °C";
         switch (e.Level)
         {
@@ -381,13 +383,14 @@ internal sealed class MainForm : Form
                 _temperature.ForeColor = Color.White;
                 _temperature.BackColor = Color.Firebrick;
                 _temperatureNote.ForeColor = Color.Firebrick;
-                _temperatureNote.Text = $"HIGH TEMPERATURE (warning above {_config.Watchdog.WarnTemperatureC} °C, abort above {_config.Watchdog.MaxTemperatureC} °C)";
+                _temperatureNote.Text = $"HIGH TEMPERATURE (warning above {_config.Watchdog.WarnTemperatureC} °C, abort above {_config.Watchdog.MaxTemperatureC} °C)" +
+                                        (e.GpuCount > 1 ? Environment.NewLine + which : string.Empty);
                 break;
             case TemperatureLevel.Normal:
                 _temperature.ForeColor = Color.ForestGreen;
                 _temperature.BackColor = Color.Transparent;
                 _temperatureNote.ForeColor = SystemColors.GrayText;
-                _temperatureNote.Text = gpuName ?? "GPU";
+                _temperatureNote.Text = which;
                 break;
             default:
                 _temperature.ForeColor = SystemColors.GrayText;
@@ -662,8 +665,9 @@ internal sealed class MainForm : Form
                 return;
             }
 
-            foreach (var skipped in cards.Where(c => c != _dumpCard))
-                _console.Write(ConsoleLevel.Info, "gpuz", $"Ignoring {(skipped.IsIntegrated ? "integrated GPU" : "other GPU")}: {skipped.Name}.");
+            foreach (var integrated in cards.Where(c => c.IsIntegrated && c != _dumpCard))
+                _console.Write(ConsoleLevel.Info, "gpuz", $"Ignoring integrated GPU: {integrated.Name}.");
+            WarnAboutSeveralGpus(cards);
 
             var lanes = _dumpCard.PcieLink is { } link ? $" · PCIe x{link.CurrentWidth} of x{link.SupportedWidth}" : string.Empty;
             _detected.Text = $"{_dumpCard.Name} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
@@ -671,8 +675,9 @@ internal sealed class MainForm : Form
             if (fillModel)
                 _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
             CheckPcieLink(_dumpCard);
+            _integratedGpuNames = cards.Where(c => c.IsIntegrated).Select(c => c.Name).ToArray();
             if (_temperatureSource is not null)
-                _temperatureSource.PreferredGpuName = _dumpCard.Name;
+                _temperatureSource.IntegratedGpuNames = _integratedGpuNames;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -711,11 +716,30 @@ internal sealed class MainForm : Form
         _autoSuffix = link is { IsNarrowed: true } ? link.Suffix : null;
     }
 
+    /// <summary>
+    /// Several discrete GPUs (an SLI pair, a dual-GPU card such as the GTX 690, or a second card): the form and the GPU-Z
+    /// screenshot use the first one GPU-Z lists, while the watchdog watches all of them and acts on the hottest.
+    /// </summary>
+    private void WarnAboutSeveralGpus(IReadOnlyList<GpuZCard> cards)
+    {
+        var discrete = cards.Where(c => !c.IsIntegrated).ToList();
+        if (discrete.Count < 2)
+            return;
+
+        var names = discrete.Select(c => c.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var found = names.Count == 1
+            ? $"{discrete.Count} GPUs named {names[0]} (an SLI pair or a dual-GPU card)"
+            : $"{discrete.Count} discrete GPUs: {string.Join(", ", discrete.Select(c => c.Name))}";
+        _console.Write(ConsoleLevel.Warning, "gpuz",
+            $"GPU-Z found {found}. The form and the GPU-Z screenshot use the first one listed ({discrete[0].Name}); " +
+            "the temperature watchdog watches all of them and acts on the hottest.");
+    }
+
     // ---------------------------------------------------------------- temperature
 
     private void StartTemperatureMonitor()
     {
-        _temperatureSource = new LibreHardwareMonitorSource { PreferredGpuName = _dumpCard?.Name };
+        _temperatureSource = new LibreHardwareMonitorSource { IntegratedGpuNames = _integratedGpuNames };
         _watchdog = new TemperatureWatchdog(_temperatureSource, _config.Watchdog, _events);
         var watchdog = _watchdog;
         _ = Task.Run(() => watchdog.RunAsync(_appClosing.Token));
