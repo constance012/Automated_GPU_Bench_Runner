@@ -59,13 +59,23 @@ public static class WindowCapture
     }
 
     /// <summary>
-    /// Restores the window and sizes it to exactly its monitor's usable area (screen minus taskbar), so it fits at any
-    /// resolution or display scale. Unlike maximizing, this leaves no part of the window hanging past the screen
-    /// edges, so positions measured from the window's edges match what is on screen. Returns the new bounds.
+    /// Restores the window and gives it <paramref name="size"/> (screen pixels), shrunk to its monitor's usable area
+    /// (screen minus taskbar) where that is smaller, centred in that area. Returns the new bounds, which can still be
+    /// larger than asked when the window enforces a minimum size.
     /// </summary>
-    public static Rectangle FitToWorkArea(IntPtr hWnd)
+    public static Rectangle FitWithinWorkArea(IntPtr hWnd, Size size)
     {
-        return GetWorkArea(hWnd) is { } area ? SetBounds(hWnd, area) : GetVisibleBounds(hWnd);
+        return GetWorkArea(hWnd) is { } area
+            ? SetBounds(hWnd, FitWithin(size, area))
+            : SetBounds(hWnd, new Rectangle(GetVisibleBounds(hWnd).Location, size));
+    }
+
+    /// <summary><paramref name="size"/> shrunk to <paramref name="area"/> where that is smaller, centred in it.</summary>
+    internal static Rectangle FitWithin(Size size, Rectangle area)
+    {
+        var width = Math.Min(size.Width, area.Width);
+        var height = Math.Min(size.Height, area.Height);
+        return new Rectangle(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height);
     }
 
     /// <summary>Restores the window and moves it to <paramref name="bounds"/> (screen pixels). Returns the new bounds.</summary>
