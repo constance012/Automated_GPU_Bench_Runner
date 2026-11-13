@@ -42,7 +42,7 @@
       // Written into OCCT.config.json before launch: VRAM test, this duration, this share of VRAM.
       "durationSeconds": 600,
       "options": { "memoryPercent": "100" },
-      "windowTitle": "OCCT",
+      "windowTitle": "OCCT - Stability Testing",
       "windowMatch": "Contains",
       "windowTimeoutSeconds": 120,
       "localFolder": "D:\\GpuBench\\OCCT",
