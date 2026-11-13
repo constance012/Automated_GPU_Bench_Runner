@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven → M3 start the TeraBox client.
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (in progress).
 
 ## Git workflow
 
@@ -88,8 +88,18 @@ warning breaks the build.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
-- **GpuBenchRunner.Upload** (`net8.0`) only exposes `IUploader`, unused for now: the TeraBox desktop client's folder
-  backup does the upload and the app just starts the client (`teraBox.clientExePath`). No Playwright/web upload.
+  `app.ico` (16x16 pixel art at 16–256 px, nearest-neighbour multiples) is the exe icon (`ApplicationIcon`) and is
+  embedded for the form, since the exe's own icon only yields 32 px.
+- **GpuBenchRunner.Upload** (`net8.0`) holds `TeraBoxClient` and `IUploader` (unused): the TeraBox desktop client's
+  folder backup does the upload and the app only starts the client (`teraBox.clientExePath`). No Playwright/web upload.
+  TeraBox is `terabox.exe` (launcher) + `teraboxunite.exe` (app); it counts as running when a process from the client's
+  folder named like the launcher runs, except helpers (`TeraBoxWebService.exe` starts at Windows sign-in without the
+  client). The elevated runner starts it through `explorer.exe "<path>"` so it runs as the signed-in user, not admin.
+  The form starts it on launch, when its path is chosen and after each passed job, waits up to 30 s for it, checks it
+  every 15 s without starting it, and shows the state on the TeraBox row; a missing or stopped client is a console
+  warning, never a job failure. The row's Open button (greyed out with no path or while a job runs, so TeraBox never
+  covers a benchmark) starts the client, or launches it again when it runs: TeraBox stays single-instance and shows
+  its existing window, even from the tray (`TeraBoxClient.OpenAsync`).
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -149,6 +159,10 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
   (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
+  The PNG is only the "Demo monitor" side panel (`FurMarkPanel`): its orange (204,102,0) title bar, searched below the
+  client top (the Windows title bar may be orange too), gives the left/right edges and the top (bar excluded); its text
+  is plain grey (204,204,204) or white, and the last grey row before a gap of 80 px × scale is the bottom (+8 px; the
+  panel's darkened background runs further down). Not found → the whole window is saved with a warning.
 - OCCT 17.1.10 (Avalonia; no CLI without an Enterprise license and nothing exposed to UI Automation): `OCCT.exe`
   needs admin and starts `OCCTGUI.exe` (window "OCCT - Stability Testing since 2003"). Before launch the step closes
   any open OCCT and writes `StabilitySchedule.Periods[0]` (TestType Vram, Duration, VramConfig.MemoryInPercent) and a

@@ -8,7 +8,14 @@
     <RootNamespace>GpuBenchRunner.App</RootNamespace>
     <AssemblyName>GpuBenchRunner</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 16x16 pixel art at 16 to 256 px, each an exact multiple except 24. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- Also embedded for the form: the exe's own icon only yields 32 px, which blurs in the title bar. -->
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" LogicalName="GpuBenchRunner.app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
