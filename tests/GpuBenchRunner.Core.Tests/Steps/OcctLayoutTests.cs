@@ -90,6 +90,7 @@ public class OcctLayoutTests
 
     [Theory]
     [InlineData(1.0, 1525, 900)]
+    [InlineData(1.25, 1906, 1032)]
     [InlineData(1.5, 1920, 1020)]
     public void Finished_needs_the_fifth_log_icon_green_or_red(double scale, int width, int height)
     {
@@ -106,6 +107,7 @@ public class OcctLayoutTests
 
     [Theory]
     [InlineData(1.0, 1525, 900)]
+    [InlineData(1.25, 1906, 1032)]
     [InlineData(1.5, 1920, 1020)]
     public void Errors_are_red_status_dots(double scale, int width, int height)
     {
@@ -118,17 +120,35 @@ public class OcctLayoutTests
     }
 
     [Theory]
-    [InlineData(1.0, 1525, 900)]
-    [InlineData(1.5, 1920, 1020)]
-    public void Collapsed_panel_shows_chart_teal(double scale, int width, int height)
+    [InlineData(1.0, 1525, 900, 900)]
+    [InlineData(1.25, 1906, 1032, 1032)]
+    [InlineData(1.5, 1920, 1020, 1057)] // OCCT's minimum height pushes the window's bottom under the taskbar
+    public void Expanded_panel_is_recognised_by_its_go_back_button(double scale, int width, int frameHeight, int windowHeight)
     {
-        void Charts(Graphics g) => Fill(g, Color.FromArgb(18, 77, 99), width - S(425, scale), S(250, scale), S(150, scale), S(100, scale));
+        var window = new Size(width, windowHeight);
+        // Expanded: a wide red Go Back button 520..10 units from the right, 55..10 from the bottom, with white text.
+        void GoBack(Graphics g)
+        {
+            Fill(g, ButtonRed, width - S(520, scale), windowHeight - S(55, scale), S(510, scale), S(45, scale));
+            Fill(g, Color.White, width - S(300, scale), windowHeight - S(40, scale), S(80, scale), S(12, scale));
+        }
 
-        using (var collapsed = Frame(Charts, width, height, scale))
-            Assert.True(OcctLayout.IsPanelCollapsed(collapsed, scale));
-        using (var expanded = Frame(width: width, height: height, scale: scale))
-            Assert.False(OcctLayout.IsPanelCollapsed(expanded, scale));
+        // Collapsed: a slim column with a small red close button 200..40 units from the right; charts to its left.
+        void Collapsed(Graphics g)
+        {
+            Fill(g, Color.FromArgb(9, 80, 159), 0, 0, width - S(220, scale), windowHeight);
+            Fill(g, ButtonRed, width - S(200, scale), windowHeight - S(55, scale), S(160, scale), S(45, scale));
+        }
+
+        using (var expanded = Frame(GoBack, width, frameHeight, scale))
+            Assert.True(OcctLayout.IsPanelExpanded(expanded, scale, window));
+        using (var collapsed = Frame(Collapsed, width, frameHeight, scale))
+            Assert.False(OcctLayout.IsPanelExpanded(collapsed, scale, window));
+        using (var blank = Frame(width: width, height: frameHeight, scale: scale))
+            Assert.False(OcctLayout.IsPanelExpanded(blank, scale, window));
     }
+
+    private static readonly Color ButtonRed = Color.FromArgb(206, 37, 46);
 
     [Theory]
     [InlineData(850, 1.0, 1525, 900, 2)]
@@ -144,6 +164,35 @@ public class OcctLayoutTests
 
         Assert.Equal(separatorX, OcctLayout.FindGpuSeparator(frame, scale));
         Assert.Equal(Rectangle.FromLTRB(separatorX, S(35, scale), width, height), OcctLayout.CropArea(frame, scale));
+    }
+
+    [Theory]
+    [InlineData(true, false)] // 2 solid px then a blended edge
+    [InlineData(false, true)] // blended edge then 2 solid px
+    [InlineData(true, true)] // blended on both sides
+    public void Separator_with_a_blended_edge_at_125_percent_is_found(bool blendRight, bool blendLeft)
+    {
+        const double scale = 1.25;
+        var blend = Color.FromArgb(36, 37, 42); // halfway between the separator and the bar
+        var x = 1200;
+        using var frame = Frame(g =>
+        {
+            if (blendLeft)
+                Fill(g, blend, x++, S(45, scale), 1, S(90, scale));
+            Fill(g, Separator, x, S(45, scale), 2, S(90, scale));
+            if (blendRight)
+                Fill(g, blend, x + 2, S(45, scale), 1, S(90, scale));
+        }, 1906, 1032, scale);
+
+        Assert.Equal(1200, OcctLayout.FindGpuSeparator(frame, scale)); // where the line starts, blended or not
+    }
+
+    [Fact]
+    public void A_dark_band_wider_than_a_separator_is_not_one()
+    {
+        using var frame = Frame(g => Fill(g, Separator, 1200, 45, 6, 90));
+
+        Assert.Null(OcctLayout.FindGpuSeparator(frame, 1.0));
     }
 
     [Fact]
