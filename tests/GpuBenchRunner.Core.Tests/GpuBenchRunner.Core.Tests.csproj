@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\GpuBenchRunner.Core\GpuBenchRunner.Core.csproj" />
+    <ProjectReference Include="..\..\src\GpuBenchRunner.Upload\GpuBenchRunner.Upload.csproj" />
   </ItemGroup>
 
   <ItemGroup>
