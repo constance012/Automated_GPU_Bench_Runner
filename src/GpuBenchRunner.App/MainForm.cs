@@ -189,7 +189,20 @@ internal sealed class MainForm : Form
         return box;
     }
 
-    /// <summary>A step's options on their own line under its row (FurMark's VSync now, Heaven's settings in M2).</summary>
+    /// <summary>
+    /// A fixed-height band for a step's options. Not auto-sized, so a long options line never widens the table (and
+    /// the window) the way an auto-sized panel spanning the columns would; anything too long is cut at the edge.
+    /// </summary>
+    private static FlowLayoutPanel OptionsPanel() => new()
+    {
+        AutoSize = false,
+        Height = 30,
+        Dock = DockStyle.Fill,
+        WrapContents = false,
+        Margin = new Padding(0),
+    };
+
+    /// <summary>A step's options on their own line under its row (FurMark's VSync, Heaven's settings).</summary>
     private static void AddOptionsRow(TableLayoutPanel table, int rowIndex, Control options)
     {
         table.Controls.Add(options, 1, rowIndex);
@@ -228,7 +241,7 @@ internal sealed class MainForm : Form
         quality.SelectedIndexChanged += (_, _) => Save(HeavenSettings.QualityKey, quality);
         tessellation.SelectedIndexChanged += (_, _) => Save(HeavenSettings.TessellationKey, tessellation);
 
-        var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        var panel = OptionsPanel();
         panel.Controls.AddRange(
         [
             OptionLabel("Heaven API"), api,
@@ -260,7 +273,7 @@ internal sealed class MainForm : Form
             ForeColor = SystemColors.GrayText,
             Margin = new Padding(6, 6, 0, 0),
         };
-        var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        var panel = OptionsPanel();
         panel.Controls.AddRange([_furMarkVsync, note]);
 
         _furMarkVsync.CheckedChanged += (_, _) =>
