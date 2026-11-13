@@ -133,6 +133,28 @@ public sealed class TeraBoxClient
             $"TeraBox did not start within {_startTimeout.TotalSeconds:0} s ({_exePath}). Start it by hand so the screenshots are uploaded.");
     }
 
+    /// <summary>
+    /// Brings up the client: starts it when it is not running (and waits for it), or launches it again when it is,
+    /// which makes TeraBox show its existing window (it stays a single instance, even from the tray).
+    /// </summary>
+    public async Task<TeraBoxStatus> OpenAsync(CancellationToken cancellationToken = default)
+    {
+        var status = Check();
+        if (status.State != TeraBoxState.Running)
+            return await EnsureRunningAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            _launch(_exePath);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            return new(TeraBoxState.Running, $"TeraBox is running, but its window could not be brought up: {ex.Message}");
+        }
+
+        return new(TeraBoxState.Running, "TeraBox window brought to the front.");
+    }
+
     private static string FolderOf(string path)
     {
         try
