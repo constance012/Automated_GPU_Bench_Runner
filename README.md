@@ -131,9 +131,11 @@ window never captures the taskbar or an off-screen strip), waits 300 ms to settl
 PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
 
 Scaled displays (e.g. a 1080p TV at 150%) work: FurMark and GPU-Z are DPI aware already; Heaven is started with
-Windows' `HighDpiAware` compatibility layer so its window stays 1920x1080 instead of being stretched; OCCT is sized
-to the screen's usable area and its click and pixel positions are scaled with the window's DPI; the form opens
-maximized when it would not fit.
+Windows' `HighDpiAware` compatibility layer so its window stays 1920x1080 instead of being stretched; OCCT keeps the
+size its positions were measured at (1525x900 × the display scale, shrunk to fit the screen) and its click and pixel
+positions are scaled with the window's DPI; the form opens
+maximized when it would not fit. OCCT cannot shrink below about 900x705 at 100%, so on a 1080p screen its step needs a
+display scale of 150% or less (125% and 150% fit; at 175% the step stops with a message).
 
 ## Releases
 
