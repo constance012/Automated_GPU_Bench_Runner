@@ -95,7 +95,9 @@ warning breaks the build.
   client). The elevated runner starts it through `explorer.exe "<path>"` so it runs as the signed-in user, not admin.
   The form starts it on launch, when its path is chosen and after each passed job, waits up to 30 s for it, checks it
   every 15 s without starting it, and shows the state on the TeraBox row; a missing or stopped client is a console
-  warning, never a job failure.
+  warning, never a job failure. The row's Open button (greyed out with no path or while a job runs, so TeraBox never
+  covers a benchmark) starts the client, or launches it again when it runs: TeraBox stays single-instance and shows
+  its existing window, even from the tray (`TeraBoxClient.OpenAsync`).
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
