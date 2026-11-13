@@ -51,6 +51,14 @@ public static class WindowCapture
     internal static Rectangle ClipToWorkArea(Rectangle window, Rectangle? workArea) =>
         workArea is { } area ? Rectangle.Intersect(window, area) : window;
 
+    /// <summary>Screen position of the window's client area (below the title bar), in physical pixels.</summary>
+    public static Point GetClientOrigin(IntPtr hWnd)
+    {
+        var point = new NativeMethods.POINT();
+        NativeMethods.ClientToScreen(hWnd, ref point);
+        return new Point(point.X, point.Y);
+    }
+
     /// <summary>Restores a minimized window and tries hard to make it the foreground window.</summary>
     public static bool BringToFront(IntPtr hWnd)
     {
@@ -81,12 +89,19 @@ public static class WindowCapture
     }
 
     /// <summary>Copies the window's visible area from the screen. Caller disposes the bitmap.</summary>
-    public static Bitmap CaptureBitmap(IntPtr hWnd)
+    public static Bitmap CaptureBitmap(IntPtr hWnd) => CaptureBitmap(hWnd, out _);
+
+    /// <summary>
+    /// Same as <see cref="CaptureBitmap(IntPtr)"/>; <paramref name="screenBounds"/> is the screen area the bitmap
+    /// shows, for turning screen positions (e.g. <see cref="GetClientOrigin"/>) into bitmap positions.
+    /// </summary>
+    public static Bitmap CaptureBitmap(IntPtr hWnd, out Rectangle screenBounds)
     {
         if (!NativeMethods.IsWindow(hWnd))
             throw new InvalidOperationException($"Window 0x{hWnd:X} no longer exists.");
 
         var bounds = ClipToWorkArea(GetVisibleBounds(hWnd), GetWorkArea(hWnd));
+        screenBounds = bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0)
             throw new InvalidOperationException($"Window 0x{hWnd:X} has no visible area on its monitor.");
 
