@@ -48,19 +48,6 @@ public static class OcctConfigFile
         return true;
     }
 
-    /// <summary>
-    /// Sets only OCCT's window size (not maximized). Used by the live test to make the hardware bar overflow; the step
-    /// itself always uses <see cref="WindowWidth"/> x <see cref="WindowHeight"/>. Returns false when the file is missing.
-    /// </summary>
-    public static bool SetWindowSize(string configPath, int width, int height)
-    {
-        if (!File.Exists(configPath) || JsonNode.Parse(File.ReadAllText(configPath)) is not JsonObject root)
-            return false;
-        SetWindow(root, width, height);
-        Save(root, configPath);
-        return true;
-    }
-
     private static void SetWindow(JsonObject root, int width, int height)
     {
         root["WindowWidth"] = width;

@@ -14,7 +14,8 @@ namespace GpuBenchRunner.Core.Steps;
 /// the status dots for errors.</item>
 /// <item>Scroll the hardware bar fully right, capture from the separator before the GPU section to the right edge.</item>
 /// </list>
-/// Positions come from <see cref="OcctLayout"/> (1525x900, fixed through the config) scaled to the real window.
+/// OCCT is sized to the usable screen; positions come from <see cref="OcctLayout"/>, anchored to the window edges and multiplied by
+/// the display scale.
 /// </summary>
 public sealed class OcctStep : IBenchmarkStep
 {
@@ -57,6 +58,13 @@ public sealed class OcctStep : IBenchmarkStep
         context.Info($"Window found: \"{window.Title}\".");
         await context.WaitWatchingAsync(StartupTime, cancellationToken).ConfigureAwait(false);
 
+        // Sized to the usable screen, OCCT always fits whatever the resolution and display scale (a 1525x900 window is
+        // 2287x1350 pixels at 150%, larger than a 1080p screen). Not maximized: a maximized OCCT hangs ~10 px past every
+        // screen edge, which would shift every position. The layout follows the window's edges.
+        var bounds = WindowCapture.FitToWorkArea(context.MainWindow);
+        await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
+        context.Info($"OCCT sized to the screen: {bounds.Width}x{bounds.Height} px at {WindowCapture.GetScale(context.MainWindow) * 100:0}% scale.");
+
         Click(context, OcctLayout.StabilityTest);
         await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
         Click(context, OcctLayout.VramTest);
@@ -77,7 +85,7 @@ public sealed class OcctStep : IBenchmarkStep
             await context.WaitWatchingAsync(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
             OcctPopup state;
             using (var frame = Capture(context))
-                state = OcctLayout.ReadPopup(frame);
+                state = OcctLayout.ReadPopup(frame, ScaleOf(context), WindowCapture.GetVisibleBounds(context.MainWindow).Size);
 
             switch (state)
             {
@@ -116,9 +124,9 @@ public sealed class OcctStep : IBenchmarkStep
         {
             using (var frame = Capture(context))
             {
-                if (OcctLayout.IsFinished(frame))
+                if (OcctLayout.IsFinished(frame, ScaleOf(context)))
                 {
-                    if (OcctLayout.HasErrors(frame))
+                    if (OcctLayout.HasErrors(frame, ScaleOf(context)))
                         context.Warn("OCCT reports VRAM errors (red status). The screenshot is still saved.");
                     else
                         context.Success("OCCT finished: no errors detected.");
@@ -127,7 +135,10 @@ public sealed class OcctStep : IBenchmarkStep
             }
 
             if (DateTime.UtcNow > deadline)
-                throw new TimeoutException("OCCT did not show the test as finished.");
+            {
+                var debug = SaveDebugFrame(context, "occt-not-finished.png");
+                throw new TimeoutException($"OCCT did not show the test as finished. What OCCT showed: {debug}");
+            }
             await context.WaitWatchingAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
         }
     }
@@ -141,7 +152,7 @@ public sealed class OcctStep : IBenchmarkStep
             context.Warn("OCCT's hardware bar did not scroll fully right; the GPU section may be cut off.");
 
         using var frame = Capture(context);
-        var crop = OcctLayout.CropArea(frame);
+        var crop = OcctLayout.CropArea(frame, ScaleOf(context));
         WindowCapture.PrepareTarget(context.OutputPath);
         using var cropped = frame.Clone(crop, frame.PixelFormat);
         cropped.Save(context.OutputPath, System.Drawing.Imaging.ImageFormat.Png);
@@ -162,8 +173,9 @@ public sealed class OcctStep : IBenchmarkStep
     internal static bool ScrollHardwareBarRight(IntPtr window)
     {
         var size = WindowCapture.GetVisibleBounds(window).Size;
-        var bar = OcctLayout.Scale(OcctLayout.HardwareBar, size);
-        var park = OcctLayout.Scale(OcctLayout.ParkMouse, size);
+        var scale = WindowCapture.GetScale(window);
+        var bar = OcctLayout.Resolve(OcctLayout.HardwareBar, size, scale);
+        var park = OcctLayout.Resolve(OcctLayout.ParkMouse, size, scale);
         var scrolledRight = false;
 
         for (var attempt = 0; attempt < 3 && !scrolledRight; attempt++)
@@ -175,7 +187,7 @@ public sealed class OcctStep : IBenchmarkStep
             WindowCapture.BringToFront(window);
             Thread.Sleep(300);
             using var frame = WindowCapture.CaptureBitmap(window);
-            scrolledRight = OcctLayout.IsBarScrolledRight(frame);
+            scrolledRight = OcctLayout.IsBarScrolledRight(frame, scale);
         }
 
         return scrolledRight;
@@ -189,7 +201,7 @@ public sealed class OcctStep : IBenchmarkStep
 
         bool collapsed;
         using (var frame = Capture(context))
-            collapsed = OcctLayout.IsPanelCollapsed(frame);
+            collapsed = OcctLayout.IsPanelCollapsed(frame, ScaleOf(context));
         if (collapsed)
         {
             Click(context, OcctLayout.ExpandPanel);
@@ -219,6 +231,26 @@ public sealed class OcctStep : IBenchmarkStep
         }
     }
 
+    /// <summary>
+    /// Saves what OCCT shows next to the step's staging output (never moved to the synced folder; the next job clears
+    /// it), for diagnosing a check that failed. Returns the path, or a note when saving failed.
+    /// </summary>
+    private static string SaveDebugFrame(StepContext context, string name)
+    {
+        try
+        {
+            var path = Path.Combine(Path.GetDirectoryName(context.OutputPath) ?? ".", name);
+            using var frame = Capture(context);
+            WindowCapture.PrepareTarget(path);
+            frame.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            return path;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"(could not save a screenshot: {ex.Message})";
+        }
+    }
+
     /// <summary>Brings OCCT to the front and captures it, so pixel checks never read another window on top.</summary>
     private static Bitmap Capture(StepContext context)
     {
@@ -231,15 +263,14 @@ public sealed class OcctStep : IBenchmarkStep
     private static TimeSpan Duration(StepContext context) =>
         TimeSpan.FromSeconds(context.Config.DurationSeconds > 0 ? context.Config.DurationSeconds : 600);
 
-    private static void Click(StepContext context, Point layoutPoint)
+    private static void Click(StepContext context, Spot spot)
     {
         context.ThrowIfCrashed();
-        var point = Scale(context, layoutPoint);
+        var point = OcctLayout.Resolve(spot, WindowCapture.GetVisibleBounds(context.MainWindow).Size, ScaleOf(context));
         InputSender.Click(context.MainWindow, point.X, point.Y);
     }
 
-    private static Point Scale(StepContext context, Point layoutPoint) =>
-        OcctLayout.Scale(layoutPoint, WindowCapture.GetVisibleBounds(context.MainWindow).Size);
+    private static double ScaleOf(StepContext context) => WindowCapture.GetScale(context.MainWindow);
 
     /// <summary>Watches the GUI process: OCCT.exe is only the launcher that starts it and then exits.</summary>
     private static void TrackWindowProcess(StepContext context, WindowInfo window)
