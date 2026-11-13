@@ -86,6 +86,35 @@ public class OcctLayoutTests
     }
 
     [Fact]
+    public void Separator_is_found_far_left_after_the_bar_scrolled()
+    {
+        using var frame = Frame(g => Fill(g, Separator, 120, 45, 2, 90), width: 1100);
+
+        Assert.Equal(120, OcctLayout.FindGpuSeparator(frame));
+    }
+
+    [Fact]
+    public void A_bar_that_fits_has_no_scroll_thumb_and_counts_as_scrolled_right()
+    {
+        using var frame = Frame();
+
+        Assert.Null(OcctLayout.FindScrollThumb(frame));
+        Assert.True(OcctLayout.IsBarScrolledRight(frame));
+    }
+
+    [Theory]
+    [InlineData(16, 820, false)] // overflowing bar at its left end (OCCT at 1100 px)
+    [InlineData(279, 1083, true)] // after scrolling: thumb at the track's right end
+    [InlineData(150, 954, false)] // part way
+    public void Scroll_thumb_shows_whether_the_bar_reached_its_right_end(int left, int right, bool scrolledRight)
+    {
+        using var frame = Frame(g => Fill(g, Color.FromArgb(105, 105, 108), left, 137, right - left + 1, 7), width: 1100);
+
+        Assert.Equal((left, right), OcctLayout.FindScrollThumb(frame));
+        Assert.Equal(scrolledRight, OcctLayout.IsBarScrolledRight(frame));
+    }
+
+    [Fact]
     public void Missing_separator_falls_back_to_its_usual_place()
     {
         using var frame = Frame();
