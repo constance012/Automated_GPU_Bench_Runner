@@ -96,6 +96,38 @@ public sealed class TeraBoxClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Open_on_a_running_client_launches_it_again_to_show_its_window()
+    {
+        var launched = new List<string>();
+        var client = Client(() => [new("teraboxunite", null)], launched.Add);
+
+        var status = await client.OpenAsync();
+
+        Assert.Equal(TeraBoxState.Running, status.State);
+        Assert.Contains("brought to the front", status.Message);
+        Assert.Equal([_exe], launched);
+    }
+
+    [Fact]
+    public async Task Open_on_a_stopped_client_starts_it()
+    {
+        var running = false;
+        var client = Client(() => running ? [new("teraboxunite", null)] : [], _ => running = true);
+
+        var status = await client.OpenAsync();
+
+        Assert.Equal(TeraBoxState.Started, status.State);
+    }
+
+    [Fact]
+    public async Task Open_without_a_client_does_nothing()
+    {
+        var status = await Client(() => [], exe: "").OpenAsync(); // the launcher throws if called
+
+        Assert.Equal(TeraBoxState.NotSet, status.State);
+    }
+
+    [Fact]
     public void Check_reports_not_running_without_starting()
     {
         var status = Client(() => []).Check(); // the launcher throws if called
