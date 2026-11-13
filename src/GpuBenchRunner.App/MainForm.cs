@@ -6,6 +6,7 @@ using GpuBenchRunner.Core.Jobs;
 using GpuBenchRunner.Core.Monitoring;
 using GpuBenchRunner.Core.Naming;
 using GpuBenchRunner.Core.Steps;
+using GpuBenchRunner.Upload;
 
 namespace GpuBenchRunner.App;
 
@@ -31,6 +32,10 @@ internal sealed class MainForm : Form
     private readonly Label _temperature = new() { AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold), Text = "GPU — °C" };
     private readonly Label _temperatureNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = "Reading temperature…" };
     private readonly TextBox _teraBoxPath = new() { Dock = DockStyle.Fill };
+    private readonly Label _teraBoxStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText, Text = "Checking TeraBox…" };
+    private readonly System.Windows.Forms.Timer _teraBoxTimer = new() { Interval = 15_000 };
+    private bool _teraBoxStarting;
+    private bool? _teraBoxWasRunning;
     private readonly Button _teraBoxBrowse = new() { Text = "Browse…", AutoSize = true };
     private readonly Label _countdown = new() { AutoSize = true, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Anchor = AnchorStyles.Left };
     private readonly Label _problems = new() { AutoSize = true, ForeColor = Color.Firebrick, Anchor = AnchorStyles.Left };
@@ -204,9 +209,9 @@ internal sealed class MainForm : Form
         _teraBoxPath.Text = _config.TeraBox.ClientExePath;
         table.Controls.Add(_teraBoxPath, 1, rowIndex);
         table.Controls.Add(_teraBoxBrowse, 2, rowIndex);
-        var teraBoxNote = new Label { Text = "Started on launch from M3; its folder backup uploads the synced folders.", AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
-        table.Controls.Add(teraBoxNote, 3, rowIndex);
-        table.SetColumnSpan(teraBoxNote, 5);
+        // The client's folder backup uploads the synced folders; the runner starts it and shows whether it runs.
+        table.Controls.Add(_teraBoxStatus, 3, rowIndex);
+        table.SetColumnSpan(_teraBoxStatus, 5);
 
         box.Controls.Add(table);
         return box;
@@ -331,6 +336,7 @@ internal sealed class MainForm : Form
         }
 
         _teraBoxPath.Leave += (_, _) => SaveTeraBoxPath();
+        _teraBoxTimer.Tick += (_, _) => RefreshTeraBox();
         _teraBoxBrowse.Click += (_, _) => BrowseExe(_teraBoxPath, "Choose the TeraBox client executable", SaveTeraBoxPath);
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
@@ -344,6 +350,8 @@ internal sealed class MainForm : Form
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
 
         StartTemperatureMonitor();
+        _ = EnsureTeraBoxAsync();
+        _teraBoxTimer.Start();
 
         if (File.Exists(_config.GetStep("gpuz")?.ExePath))
             await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
@@ -419,6 +427,7 @@ internal sealed class MainForm : Form
 
         SaveHistory();
         _appClosing.Cancel();
+        _teraBoxTimer.Stop();
         _temperatureSource?.Dispose();
     }
 
@@ -518,6 +527,83 @@ internal sealed class MainForm : Form
             return;
         _config.TeraBox.ClientExePath = path;
         SaveLocal("TeraBox client path saved.", () => ConfigLoader.SetLocalValue(_userDir, ["teraBox", "clientExePath"], path));
+        _ = EnsureTeraBoxAsync();
+    }
+
+    // ---------------------------------------------------------------- TeraBox
+
+    private TeraBoxClient TeraBox() => new(_config.TeraBox.ClientExePath, launchAsUser: AppInfo.IsElevated);
+
+    /// <summary>
+    /// Starts the TeraBox client unless it is running (on launch, when its path is chosen, after a passed job) and logs
+    /// the outcome. Its folder backup uploads the synced folders, so a missing or stopped client is a warning.
+    /// </summary>
+    private async Task EnsureTeraBoxAsync()
+    {
+        if (_teraBoxStarting)
+            return;
+
+        _teraBoxStarting = true;
+        try
+        {
+            var client = TeraBox();
+            if (!client.IsRunning() && File.Exists(client.ExePath))
+                ShowTeraBox("Starting TeraBox…", SystemColors.GrayText, null);
+
+            var status = await client.EnsureRunningAsync(_appClosing.Token);
+            _console.Write(status.State switch
+            {
+                TeraBoxState.Started => ConsoleLevel.Success,
+                TeraBoxState.Running => ConsoleLevel.Info,
+                _ => ConsoleLevel.Warning,
+            }, "terabox", status.Message);
+            ShowTeraBox(status);
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
+        }
+        finally
+        {
+            _teraBoxStarting = false;
+        }
+    }
+
+    /// <summary>Every 15 s: shows whether the client still runs, and logs when it stops or comes back. Never starts it.</summary>
+    private void RefreshTeraBox()
+    {
+        if (_teraBoxStarting)
+            return;
+
+        var status = TeraBox().Check();
+        if (_teraBoxWasRunning is { } was && was != status.IsRunning)
+        {
+            _console.Write(status.IsRunning ? ConsoleLevel.Info : ConsoleLevel.Warning, "terabox",
+                status.IsRunning ? "TeraBox is running again." : "TeraBox stopped: screenshots are saved but not uploaded until it runs again.");
+        }
+
+        ShowTeraBox(status);
+    }
+
+    private void ShowTeraBox(TeraBoxStatus status)
+    {
+        _teraBoxWasRunning = status.IsRunning;
+        var text = status.State switch
+        {
+            TeraBoxState.Running => "TeraBox running: its folder backup uploads the synced folders.",
+            TeraBoxState.Started => "TeraBox started: its folder backup uploads the synced folders.",
+            TeraBoxState.NotSet => "No TeraBox client set: screenshots are not uploaded.",
+            TeraBoxState.NotFound => "TeraBox client not found: screenshots are not uploaded.",
+            _ => "TeraBox is not running: screenshots are not uploaded.",
+        };
+        ShowTeraBox(text, status.IsRunning ? Color.ForestGreen : Color.Firebrick, status.Message);
+    }
+
+    private void ShowTeraBox(string text, Color color, string? tooltip)
+    {
+        _teraBoxStatus.Text = text;
+        _teraBoxStatus.ForeColor = color;
+        _toolTip.SetToolTip(_teraBoxStatus, tooltip ?? text);
     }
 
     /// <summary>Writes one change to config.local.json, which only holds what this PC sets in the form.</summary>
@@ -782,6 +868,10 @@ internal sealed class MainForm : Form
                 JobOutcome.Aborted => "Aborted: nothing saved to the synced folder.",
                 _ => "Failed: nothing saved to the synced folder.",
             };
+
+            // New screenshots are in the synced folders: make sure the client is there to upload them.
+            if (result.Outcome == JobOutcome.Passed)
+                await EnsureTeraBoxAsync();
         }
         catch (Exception ex)
         {
