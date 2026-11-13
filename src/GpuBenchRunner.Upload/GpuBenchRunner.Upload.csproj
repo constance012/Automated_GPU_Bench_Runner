@@ -5,6 +5,5 @@
     <RootNamespace>GpuBenchRunner.Upload</RootNamespace>
   </PropertyGroup>
 
-  <!-- Microsoft.Playwright is added in milestone M3 (TeraBox uploader). -->
 
 </Project>
