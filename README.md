@@ -25,8 +25,8 @@ client's folder backup uploads them.
 |-----------|-------|-------|
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
 | M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | done (`v0.1.0`) |
-| M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, release `v0.2.0` | in progress |
-| M3 | Start the TeraBox desktop client on launch | planned |
+| M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, scaled displays, release `v0.2.0` | done (`v0.2.0`) |
+| M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | in progress |
 
 ## Layout
 
