@@ -70,6 +70,14 @@ dotnet build GpuBenchRunner.sln
 dotnet test GpuBenchRunner.sln
 ```
 
+Live tests that drive a real tool are skipped by default. To run the OCCT one (it opens OCCT in a narrow window to
+check the hardware-bar scrolling, starts no stress test and restores OCCT's config), from an administrator
+PowerShell:
+
+```powershell
+$env:GPUBENCHRUNNER_LIVE_OCCT = 'I:\Tools\OCCT\OCCT.exe'; dotnet test --filter LiveOcct
+```
+
 ```bash
 dotnet run --project src/GpuBenchRunner.App
 ```

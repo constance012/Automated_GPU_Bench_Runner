@@ -63,6 +63,11 @@ dotnet run --project src/GpuBenchRunner.App
 .\publish.ps1 -Version 0.1.0        # tests, then artifacts\GpuBenchRunner-v0.1.0-win-x64.zip
 ```
 
+Live tests (`tests/.../Live/`) are skipped unless enabled; they drive the real tool and must run elevated, e.g.
+`$env:GPUBENCHRUNNER_LIVE_OCCT = 'I:\Tools\OCCT\OCCT.exe'; dotnet test --filter LiveOcct` from an admin shell. The
+OCCT one opens OCCT 1100 px wide so the hardware bar overflows, checks the step's scroll reaches the right end, and
+restores OCCT.config.json; it never starts a stress test.
+
 The app's manifest is `requireAdministrator` (GPU-Z needs admin), so every launch shows a UAC prompt the user must
 approve, and a non-elevated Claude session cannot type into or click the elevated window (UIPI). Screenshots of it
 still work. For a live test, ask the user to fill the form and press Start. Never put test settings in the user's
@@ -150,8 +155,9 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   `OcctLayout` (measured at 1525x900, scaled): Stability Test → VRAM → START; the free version's pop-up START turns
   from dim (44,83,38) to bright green (79,182,58) after ~10 s and is clicked. After duration + 15 s it opens
   Monitoring, expands the status panel if collapsed, treats the 5th log icon as "finished" and red status dots as
-  VRAM errors (still saved, warning logged), scrolls the hardware bar right, parks the mouse on the title bar (no
-  tooltip) and crops from the bar's last 2 px separator (25,26,32) to the right edge, below the 35 px title bar.
+  VRAM errors (still saved, warning logged), scrolls the hardware bar right with tilt-wheel scrolls until
+  the scroll thumb (105,105,108, row y 140) touches the track's right end (up to 3 tries; no thumb = bar fits),
+  parks the mouse on the title bar (no tooltip) and crops from the bar's last 2 px separator (25,26,32) to the right edge, below the 35 px title bar.
   Pixel checks always bring OCCT to the front first. Test OCCT changes with short runs and low VRAM %.
 - Heaven 4.0: `Heaven.exe` (cwd `bin`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
   step's `args` (1920x1080 windowed `-video_mode 6`, no AA/stereo/multi-monitor), `-video_app` and the
