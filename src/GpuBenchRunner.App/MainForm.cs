@@ -37,6 +37,7 @@ internal sealed class MainForm : Form
     private bool _teraBoxStarting;
     private bool? _teraBoxWasRunning;
     private readonly Button _teraBoxBrowse = new() { Text = "Browse…", AutoSize = true };
+    private readonly Button _teraBoxOpen = new() { Text = "Open", AutoSize = true, Margin = new Padding(0, 3, 6, 3) };
     private readonly Label _countdown = new() { AutoSize = true, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Anchor = AnchorStyles.Left };
     private readonly Label _problems = new() { AutoSize = true, ForeColor = Color.Firebrick, Anchor = AnchorStyles.Left };
     private readonly Button _start = new() { Text = "Start", Width = 110, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
@@ -210,8 +211,12 @@ internal sealed class MainForm : Form
         table.Controls.Add(_teraBoxPath, 1, rowIndex);
         table.Controls.Add(_teraBoxBrowse, 2, rowIndex);
         // The client's folder backup uploads the synced folders; the runner starts it and shows whether it runs.
-        table.Controls.Add(_teraBoxStatus, 3, rowIndex);
-        table.SetColumnSpan(_teraBoxStatus, 5);
+        // Open sits right after Browse, followed by the client's state.
+        var teraBoxTail = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        _teraBoxStatus.Margin = new Padding(3, 8, 0, 0);
+        teraBoxTail.Controls.AddRange([_teraBoxOpen, _teraBoxStatus]);
+        table.Controls.Add(teraBoxTail, 3, rowIndex);
+        table.SetColumnSpan(teraBoxTail, 5);
 
         box.Controls.Add(table);
         return box;
@@ -338,6 +343,10 @@ internal sealed class MainForm : Form
         _teraBoxPath.Leave += (_, _) => SaveTeraBoxPath();
         _teraBoxTimer.Tick += (_, _) => RefreshTeraBox();
         _teraBoxBrowse.Click += (_, _) => BrowseExe(_teraBoxPath, "Choose the TeraBox client executable", SaveTeraBoxPath);
+        _teraBoxPath.TextChanged += (_, _) => UpdateTeraBoxOpen();
+        _teraBoxOpen.Click += async (_, _) => await OpenTeraBoxAsync();
+        _toolTip.SetToolTip(_teraBoxOpen, "Start TeraBox, or bring its window to the front if it is running");
+        UpdateTeraBoxOpen();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
         _cancel.Click += (_, _) => _runner?.Abort("Cancelled by the operator.");
@@ -566,6 +575,36 @@ internal sealed class MainForm : Form
         finally
         {
             _teraBoxStarting = false;
+        }
+    }
+
+    /// <summary>
+    /// Greyed out until a client path is set, and while a job runs: TeraBox's window would cover the benchmark being
+    /// captured.
+    /// </summary>
+    private void UpdateTeraBoxOpen() =>
+        _teraBoxOpen.Enabled = _runner is null && !string.IsNullOrWhiteSpace(_teraBoxPath.Text);
+
+    /// <summary>The Open button: starts TeraBox if it is not running, otherwise brings its window to the front.</summary>
+    private async Task OpenTeraBoxAsync()
+    {
+        SaveTeraBoxPath(); // a path typed but not yet saved (the box may still have focus)
+        var client = TeraBox();
+        if (!client.IsRunning())
+        {
+            await EnsureTeraBoxAsync();
+            return;
+        }
+
+        try
+        {
+            var status = await client.OpenAsync(_appClosing.Token);
+            _console.Write(ConsoleLevel.Info, "terabox", status.Message);
+            ShowTeraBox(status);
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
         }
     }
 
@@ -902,6 +941,7 @@ internal sealed class MainForm : Form
         _detect.Enabled = !running;
         foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse })
             field.Enabled = !running;
+        UpdateTeraBoxOpen();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
 
