@@ -49,6 +49,7 @@ internal sealed class MainForm : Form
     private AppConfig _config = new();
     private FormHistory _history = new();
     private GpuZCard? _dumpCard;
+    private bool _detecting;
     private string[] _integratedGpuNames = [];
     private string? _autoSuffix;
     private LibreHardwareMonitorSource? _temperatureSource;
@@ -784,11 +785,16 @@ internal sealed class MainForm : Form
             return;
         }
 
+        // Startup detection and a GPU-Z path change can both ask; one GPU-Z at a time.
+        if (_detecting)
+            return;
+
+        _detecting = true;
         _detect.Enabled = false;
         _detected.Text = "Reading GPU-Z dump…";
         try
         {
-            var dumpPath = Path.Combine(Path.GetTempPath(), "GpuBenchRunner", "gpuz_dump.xml");
+            var dumpPath = GpuZDump.NewDumpPath(Path.Combine(Path.GetTempPath(), "GpuBenchRunner"));
             var cards = await GpuZDump.RunAsync(exe, dumpPath, TimeSpan.FromSeconds(60), _appClosing.Token);
             _dumpCard = GpuZDump.PickDiscrete(cards);
             if (_dumpCard is null)
@@ -819,6 +825,7 @@ internal sealed class MainForm : Form
         }
         finally
         {
+            _detecting = false;
             _detect.Enabled = _runner is null;
         }
     }
