@@ -155,7 +155,10 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   Card tab of the discrete card (switch away from an iGPU). The dump's `businterface` ("PCIe x16 3.0 @ x8 3.0") gives
   supported vs current lane width (`PcieLink`); fewer lanes than supported → console warning and the suffix gets
   `x8` (`PcieLink.ApplyToSuffix`). PCIe versions are ignored (cards idle at a lower version). Detection runs at
-  startup when GPU-Z's path is set, or when that path is first chosen.
+  startup when GPU-Z's path is set, or when that path is first chosen (one at a time). Each run dumps to a new
+  `%TEMP%\GpuBenchRunner\gpuz_dump_*.xml` (`GpuZDump.NewDumpPath`), read with write/delete sharing and retried for
+  15 s while it is missing, locked or half-written (`LoadWhenReadyAsync`); a lasting lock names its holder
+  (`IO/FileLockers`, Restart Manager).
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
   (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
   10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
