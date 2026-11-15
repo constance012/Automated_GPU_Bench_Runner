@@ -130,7 +130,84 @@ public static class GpuZDump
         return string.Join(' ', words);
     }
 
-    /// <summary>Runs <c>GPU-Z.exe -dump &lt;path&gt;</c> and parses the result. GPU-Z needs admin rights.</summary>
+    /// <summary>How long a written dump may stay locked or half-written (antivirus scan, GPU-Z still closing it).</summary>
+    public static readonly TimeSpan DefaultReadTimeout = TimeSpan.FromSeconds(15);
+
+    private const string DumpFilePrefix = "gpuz_dump_";
+
+    /// <summary>
+    /// A new dump path in <paramref name="folder"/>, unique to this run so a file still held by an earlier GPU-Z, a
+    /// scanner or a second detection never blocks it. Dumps earlier runs left behind are deleted when they can be.
+    /// </summary>
+    public static string NewDumpPath(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var old in Directory.EnumerateFiles(folder, DumpFilePrefix + "*.xml").Append(Path.Combine(folder, "gpuz_dump.xml")))
+            TryDelete(old);
+        return Path.Combine(folder, $"{DumpFilePrefix}{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.xml");
+    }
+
+    /// <summary>
+    /// Reads a dump GPU-Z has just written. The file is opened so it can still be written or deleted by others, and
+    /// read again while it is locked, missing or not whole XML yet, until <paramref name="timeout"/>; then the error
+    /// names the processes holding it.
+    /// </summary>
+    public static async Task<IReadOnlyList<GpuZCard>> LoadWhenReadyAsync(
+        string path,
+        TimeSpan timeout,
+        TimeSpan? retryDelay = null,
+        CancellationToken cancellationToken = default)
+    {
+        var delay = retryDelay ?? TimeSpan.FromMilliseconds(250);
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            try
+            {
+                string xml;
+                await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream))
+                    xml = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+                return Parse(xml);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                if (DateTime.UtcNow >= deadline)
+                    throw Explain(ex, path, timeout);
+            }
+
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static Exception Explain(Exception ex, string path, TimeSpan timeout)
+    {
+        if (ex is System.Xml.XmlException)
+            return new FormatException($"GPU-Z's dump is not complete XML after {timeout.TotalSeconds:0} s ({path}): {ex.Message}", ex);
+        if (ex is FileNotFoundException or DirectoryNotFoundException)
+            return ex;
+
+        var holders = IO.FileLockers.Find(path);
+        var who = holders.Count > 0 ? $"held by {string.Join(", ", holders)}" : "no process could be named as its holder";
+        return new IOException($"Could not read GPU-Z's dump {path} after {timeout.TotalSeconds:0} s: {ex.Message.TrimEnd('.')} ({who}).", ex);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Still held by someone: a later run deletes it.
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>GPU-Z.exe -dump &lt;path&gt;</c> and parses the result, then deletes the dump. GPU-Z needs admin rights.
+    /// Pass a fresh path from <see cref="NewDumpPath"/>.
+    /// </summary>
     public static async Task<IReadOnlyList<GpuZCard>> RunAsync(
         string gpuZExePath,
         string dumpPath,
@@ -160,10 +237,19 @@ public static class GpuZDump
             throw new TimeoutException($"GPU-Z did not finish the dump within {timeout.TotalSeconds:0} s.");
         }
 
-        if (!File.Exists(dumpPath))
-            throw new FileNotFoundException($"GPU-Z exited (code {process.ExitCode}) without writing {dumpPath}.", dumpPath);
-
-        return Load(dumpPath);
+        try
+        {
+            // The dump may show up a moment after GPU-Z exits, or still be held by it or a scanner: wait for it.
+            return await LoadWhenReadyAsync(dumpPath, DefaultReadTimeout, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new FileNotFoundException($"GPU-Z exited (code {process.ExitCode}) without writing {dumpPath}.", dumpPath, ex);
+        }
+        finally
+        {
+            TryDelete(dumpPath);
+        }
     }
 
     private static string Text(XElement card, string name) => card.Element(name)?.Value.Trim() ?? string.Empty;
