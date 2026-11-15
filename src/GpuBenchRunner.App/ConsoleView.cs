@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using GpuBenchRunner.Core.Jobs;
 
 namespace GpuBenchRunner.App;
@@ -50,6 +51,22 @@ internal sealed class ConsoleView : RichTextBox
         };
         AppendText(e.Message + Environment.NewLine);
         SelectionColor = ForeColor;
-        ScrollToCaret();
+        ScrollToBottom();
     }
+
+    /// <summary>
+    /// Scrolls to the newest line. Not <c>ScrollToCaret</c>: it goes through the rich edit's text object model, which
+    /// throws E_PENDING (0x8000000A) when a line is written while focus moves into the console (e.g. a Leave handler).
+    /// </summary>
+    private void ScrollToBottom()
+    {
+        if (IsHandleCreated)
+            SendMessage(Handle, WM_VSCROLL, SB_BOTTOM, IntPtr.Zero);
+    }
+
+    private const int WM_VSCROLL = 0x0115;
+    private static readonly IntPtr SB_BOTTOM = 7;
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 }
