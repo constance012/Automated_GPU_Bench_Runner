@@ -26,7 +26,8 @@ client's folder backup uploads them.
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
 | M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | done (`v0.1.0`) |
 | M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, scaled displays, release `v0.2.0` | done (`v0.2.0`) |
-| M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | in progress |
+| M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | done (`v0.3.0`, fix `v0.3.1`) |
+| M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | in progress |
 
 ## Layout
 
@@ -140,7 +141,8 @@ display scale of 150% or less (125% and 150% fit; at 175% the step stops with a 
 
 ## Releases
 
-Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3). Download
+Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3, `v1.0.0` for M4);
+a fix the bench needs before the next milestone gets a patch release (`v0.3.1`). Download
 `GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
 runtime is bundled. To update, extract the new zip over the old folder or into a new one: your settings live in
 `%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).

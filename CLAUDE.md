@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (in progress, `v1.0.0`).
 
 ## Git workflow
 
@@ -208,7 +208,8 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 
 ## Releases
 
-One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3), following the user-level
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4), plus a patch release for a
+fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
 (`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/config.example.json`; the
