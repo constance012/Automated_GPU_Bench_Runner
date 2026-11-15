@@ -83,7 +83,8 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`, `HeavenStep`). `InputSender` (Capture/)
+  (`Occt/`), the inventory sheet (`Inventory/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  `HeavenStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
@@ -100,6 +101,15 @@ warning breaks the build.
   warning, never a job failure. The row's Open button (greyed out with no path or while a job runs, so TeraBox never
   covers a benchmark) starts the client, or launches it again when it runs: TeraBox stays single-instance and shows
   its existing window, even from the tray (`TeraBoxClient.OpenAsync`).
+- **Inventory sheet** (Core `Inventory/`, M4): `GoogleServiceAccount` signs in from the JSON key (RS256 JWT → token,
+  cached; key in `%LocalAppData%\GpuBenchRunner\google-service-account.json` or `inventory.serviceAccountKeyPath`,
+  never in the repo), `GoogleSheetsApi` (`ISheetsApi`) calls Sheets REST v4 directly (no Google SDK; values read
+  `UNFORMATTED_VALUE` so checkboxes are TRUE/FALSE, written `RAW`), `InventorySheet` finds columns by header name
+  (`inventory.columns`, row `headerRow` of `sheetName`) and cards by Card ID (first match + count), `InventoryResults.From(JobResult)`
+  holds the write rules (null on Cancel; passed ticks, failed unticks, not run is left; Cleaned? always; Stable? and
+  Overall Condition only when gpuz, occt and heaven were all in the job), and `InventoryService` re-finds the row by
+  Card ID at write time and tries transient errors 3 times. The form keeps unwritten results for its Write results
+  button and asks before discarding them (Load, Start, close). The spreadsheet ID is only in `config.local.json`.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -109,8 +119,11 @@ Every benchmark implements `IBenchmarkStep`: `Launch → WaitReady → Start →
 and then `KillTrackedProcesses()`. Steps start their tool with `StepProcess.Start` (tracked as the main process)
 and set `StepContext.MainWindow`; long waits go through `WaitWatchingAsync`, which calls `ThrowIfCrashed()` every
 second (process exited, window gone, WerFault for the PID, or window hung past `windowTimeoutSeconds`). A
-`StepCrashedException` or any error fails the job; `JobRunner.Abort(reason)` (Cancel, watchdog) aborts it; either way
-the remaining steps are skipped and nothing is moved. `StepContext.OutputPath` is the staging path and `FinalPath`
+`StepCrashedException` or any error fails the job; `JobRunner.Abort(reason)` (watchdog) aborts it and
+`JobRunner.Cancel(reason)` (Cancel button, closing the app) cancels it (`JobOutcome.Cancelled`, nothing written to the
+sheet); either way the remaining steps are skipped and nothing is moved. `JobResult.Steps` gives each planned step's
+`StepResult` (Passed / Failed / NotRun); a step that finishes but calls `StepContext.FailCheck` (OCCT VRAM errors) keeps
+its screenshot, shows "Saved, failed" (`StepState.FailedCheck`) and counts as Failed. `StepContext.OutputPath` is the staging path and `FinalPath`
 the synced one, both computed from the config and card, so steps never build file names themselves. Every tracked
 process is also put in a kill-on-close job object (`ChildProcessGuard`) so the tools die if the runner crashes.
 
