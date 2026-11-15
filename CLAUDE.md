@@ -73,7 +73,9 @@ approve, and a non-elevated Claude session cannot type into or click the elevate
 still work. The test host is not DPI aware, so live tests run their body on a thread made PerMonitorV2
 (`DpiAwareness.UsePerMonitorV2OnThisThread`). For a live test, ask the user to fill the form and press Start. Never
 put test settings in the user's `%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
-scratch folder holding a test `config.local.json` before launching the runner for a test.
+scratch folder holding a test `config.local.json` before launching the runner for a test. The variable does not survive
+the UAC prompt when a non-elevated shell starts the exe (the elevated process gets a fresh environment): check the
+console's `Config:` line, and have the user start it from an elevated shell with the variable set when it matters.
 
 `Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
 warning breaks the build.
