@@ -2,6 +2,7 @@ using GpuBenchRunner.App.Hardware;
 using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.GpuZ;
 using GpuBenchRunner.Core.Heaven;
+using GpuBenchRunner.Core.Inventory;
 using GpuBenchRunner.Core.Jobs;
 using GpuBenchRunner.Core.Monitoring;
 using GpuBenchRunner.Core.Naming;
@@ -45,6 +46,20 @@ internal sealed class MainForm : Form
     private readonly List<StepRow> _rows = [];
     private readonly ToolTip _toolTip = new();
     private readonly CheckBox _furMarkVsync = new() { Text = "FurMark VSync", AutoSize = true };
+
+    // Inventory sheet (M4): load a card by its Card ID, write each step's result back after a job.
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private readonly TextBox _cardId = new() { Width = 260 };
+    private readonly Button _loadCard = new() { Text = "Load", AutoSize = true };
+    private readonly Label _condition = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+    private readonly Button _writeResults = new() { Text = "Write results", AutoSize = true, Enabled = false };
+    private readonly TextBox _sheetId = new() { Dock = DockStyle.Fill };
+    private readonly Label _sheetStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
+    private GoogleServiceAccount? _account;
+    private InventoryService? _inventory;
+    private InventoryCard? _loadedCard;
+    private PendingResults? _pending;
+    private bool _sheetBusy;
 
     private AppConfig _config = new();
     private FormHistory _history = new();
@@ -154,14 +169,24 @@ internal sealed class MainForm : Form
 
         var card = new GroupBox { Text = "Card", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
         var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
-        AddField(fields, 0, 0, "Brand", _brand);
-        AddField(fields, 0, 2, "Model", _model);
-        AddField(fields, 1, 0, "Variant", _variant);
-        AddField(fields, 1, 2, "Suffix", _suffix);
+
+        // Card ID + Load fill the fields below from the inventory sheet; optional, a typed card works too.
+        fields.Controls.Add(new Label { Text = "Card ID", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 6, 3) }, 0, 0);
+        var cardRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
+        _cardId.Margin = new Padding(3, 4, 3, 3);
+        _condition.Margin = new Padding(8, 8, 8, 0);
+        cardRow.Controls.AddRange([_cardId, _loadCard, _condition, _writeResults]);
+        fields.Controls.Add(cardRow, 1, 0);
+        fields.SetColumnSpan(cardRow, 3);
+
+        AddField(fields, 1, 0, "Brand", _brand);
+        AddField(fields, 1, 2, "Model", _model);
+        AddField(fields, 2, 0, "Variant", _variant);
+        AddField(fields, 2, 2, "Suffix", _suffix);
         var detectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         detectRow.Controls.AddRange([_detect, _detected]);
         _detected.Margin = new Padding(8, 8, 0, 0);
-        fields.Controls.Add(detectRow, 0, 2);
+        fields.Controls.Add(detectRow, 0, 3);
         fields.SetColumnSpan(detectRow, 4);
         card.Controls.Add(fields);
         top.Controls.Add(card, 0, 0);
@@ -183,7 +208,7 @@ internal sealed class MainForm : Form
     private Control BuildSteps()
     {
         var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 8 };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 9 };
         // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
         // a long card name never resizes the table.
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -194,10 +219,16 @@ internal sealed class MainForm : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State"];
+        string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State", "Passed"];
         for (var i = 0; i < headers.Length; i++)
-            table.Controls.Add(new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) }, i, 0);
+        {
+            var header = new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) };
+            table.Controls.Add(header, i, 0);
+            if (headers[i] == "Passed")
+                _toolTip.SetToolTip(header, "The step's checkbox in the inventory sheet for the loaded card (POST?, Stress Test?, VRAM Test?, Benchmark?)");
+        }
 
         var rowIndex = 1;
         foreach (var step in _config.Steps)
@@ -225,7 +256,17 @@ internal sealed class MainForm : Form
         _teraBoxStatus.Margin = new Padding(3, 8, 0, 0);
         teraBoxTail.Controls.AddRange([_teraBoxOpen, _teraBoxStatus]);
         table.Controls.Add(teraBoxTail, 3, rowIndex);
-        table.SetColumnSpan(teraBoxTail, 5);
+        table.SetColumnSpan(teraBoxTail, 6);
+        rowIndex++;
+
+        // The inventory sheet's link or ID; the service account key sits in %LocalAppData%\GpuBenchRunner.
+        table.Controls.Add(new Label { Text = "Inventory sheet", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
+        _sheetId.Text = InventoryConfig.ParseSpreadsheetId(_config.Inventory.SpreadsheetId);
+        _toolTip.SetToolTip(_sheetId, "Paste the Google Sheets link or its ID");
+        table.Controls.Add(_sheetId, 1, rowIndex);
+        _sheetStatus.Margin = new Padding(3, 8, 0, 0);
+        table.Controls.Add(_sheetStatus, 3, rowIndex);
+        table.SetColumnSpan(_sheetStatus, 6);
 
         box.Controls.Add(table);
         return box;
@@ -248,7 +289,7 @@ internal sealed class MainForm : Form
     private static void AddOptionsRow(TableLayoutPanel table, int rowIndex, Control options)
     {
         table.Controls.Add(options, 1, rowIndex);
-        table.SetColumnSpan(options, 7);
+        table.SetColumnSpan(options, 8);
     }
 
     /// <summary>
@@ -358,7 +399,24 @@ internal sealed class MainForm : Form
         UpdateTeraBoxOpen();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
-        _cancel.Click += (_, _) => _runner?.Abort("Cancelled by the operator.");
+        _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
+
+        _cardId.TextChanged += (_, _) => OnCardIdChanged();
+        _cardId.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter)
+                return;
+            e.SuppressKeyPress = true;
+            if (_loadCard.Enabled)
+                await LoadCardAsync();
+        };
+        _loadCard.Click += async (_, _) => await LoadCardAsync();
+        _writeResults.Click += async (_, _) => await WritePendingAsync();
+        _toolTip.SetToolTip(_loadCard, "Fill Brand, Model and Variant from the inventory sheet (Enter in the Card ID box does the same)");
+        _toolTip.SetToolTip(_writeResults, "Send the last job's results to the inventory sheet; they could not be written when the job ended");
+        _sheetId.Leave += (_, _) => SaveSheetId();
+        ShowNoCard();
+        UpdateInventoryControls();
     }
 
     private async Task OnLoadedAsync()
@@ -370,6 +428,7 @@ internal sealed class MainForm : Form
         StartTemperatureMonitor();
         _ = EnsureTeraBoxAsync();
         _teraBoxTimer.Start();
+        ConnectInventory(log: true);
 
         if (File.Exists(_config.GetStep("gpuz")?.ExePath))
             await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
@@ -437,16 +496,36 @@ internal sealed class MainForm : Form
             if (answer == DialogResult.Yes)
             {
                 _closeAfterJob = true;
-                _runner.Abort("The app is closing.");
+                _runner.Cancel("The app is closing.");
             }
 
             return;
+        }
+
+        if (_sheetBusy)
+        {
+            e.Cancel = true;
+            _console.Write(ConsoleLevel.Info, "sheet", "Waiting for the inventory sheet; close again once it answers.");
+            return;
+        }
+
+        if (_pending is not null)
+        {
+            var answer = MessageBox.Show(this,
+                $"The last job's results for {_pending.CardId} are not written to the inventory sheet. They will be lost.{Environment.NewLine}{Environment.NewLine}Close anyway?",
+                "GpuBenchRunner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
         }
 
         SaveHistory();
         _appClosing.Cancel();
         _teraBoxTimer.Stop();
         _temperatureSource?.Dispose();
+        _account?.Dispose();
     }
 
     // ---------------------------------------------------------------- config
@@ -875,6 +954,311 @@ internal sealed class MainForm : Form
             "the temperature watchdog watches all of them and acts on the hottest.");
     }
 
+    // ---------------------------------------------------------------- inventory sheet
+
+    /// <summary>
+    /// Signs in to the inventory sheet with the service account key, or says why it can't (no sheet set, no key). Only
+    /// reads the key file; nothing is sent to Google until a card is loaded.
+    /// </summary>
+    private void ConnectInventory(bool log)
+    {
+        _inventory = null;
+        _account?.Dispose();
+        _account = null;
+
+        var settings = _config.Inventory;
+        var spreadsheetId = InventoryConfig.ParseSpreadsheetId(settings.SpreadsheetId);
+        string status;
+        var color = Color.Firebrick;
+        if (spreadsheetId.Length == 0)
+        {
+            status = "No inventory sheet set: cards are typed by hand and no results are written.";
+            color = SystemColors.GrayText;
+        }
+        else
+        {
+            var keyPath = settings.ResolveKeyPath();
+            try
+            {
+                _account = GoogleServiceAccount.Load(keyPath, Http);
+                _inventory = new InventoryService(new GoogleSheetsApi(Http, _account, spreadsheetId), settings);
+                status = $"Signed in as {_account.Email}: load a card by its Card ID.";
+                color = Color.ForestGreen;
+            }
+            catch (InventoryException ex)
+            {
+                status = ex.Message + (File.Exists(keyPath) ? string.Empty : " Put the key downloaded from Google Cloud there.");
+            }
+        }
+
+        _sheetStatus.Text = status;
+        _sheetStatus.ForeColor = color;
+        _toolTip.SetToolTip(_sheetStatus, status);
+        if (log && spreadsheetId.Length > 0)
+            _console.Write(_inventory is null ? ConsoleLevel.Warning : ConsoleLevel.Info, "sheet", status);
+        UpdateInventoryControls();
+    }
+
+    private void SaveSheetId()
+    {
+        var id = InventoryConfig.ParseSpreadsheetId(_sheetId.Text);
+        if (_sheetId.Text != id)
+            _sheetId.Text = id; // a pasted link shows as its ID
+        if (id == InventoryConfig.ParseSpreadsheetId(_config.Inventory.SpreadsheetId))
+            return;
+
+        _config.Inventory.SpreadsheetId = id;
+        SaveLocal("Inventory sheet saved.", () => ConfigLoader.SetLocalValue(_userDir, ["inventory", "spreadsheetId"], id));
+        UnloadCard();
+        ConnectInventory(log: true);
+    }
+
+    private void UpdateInventoryControls()
+    {
+        var idle = _runner is null && !_sheetBusy;
+        _loadCard.Enabled = idle && _inventory is not null && _cardId.Text.Trim().Length > 0;
+        _writeResults.Visible = _pending is not null;
+        _writeResults.Enabled = idle && _pending is not null && _inventory is not null;
+        _cardId.Enabled = _sheetId.Enabled = _runner is null && !_sheetBusy;
+    }
+
+    /// <summary>Typing another Card ID unloads the loaded card: a job then writes nothing until it is loaded.</summary>
+    private void OnCardIdChanged()
+    {
+        if (_loadedCard is not null && !_cardId.Text.Trim().Equals(_loadedCard.CardId, StringComparison.OrdinalIgnoreCase))
+            UnloadCard();
+        UpdateInventoryControls();
+    }
+
+    private void UnloadCard()
+    {
+        if (_loadedCard is null)
+            return;
+        _loadedCard = null;
+        ShowNoCard();
+    }
+
+    private void ShowNoCard()
+    {
+        _condition.Text = _config.Inventory.SpreadsheetId.Length == 0 ? string.Empty : "No card loaded: results are not written to the sheet.";
+        _condition.ForeColor = SystemColors.GrayText;
+        foreach (var row in _rows)
+            row.SetPassed(null);
+    }
+
+    private async Task LoadCardAsync()
+    {
+        var cardId = _cardId.Text.Trim();
+        if (cardId.Length == 0 || _inventory is not { } inventory)
+            return;
+        if (!ConfirmDiscardPending("load another card"))
+            return;
+
+        _sheetBusy = true;
+        UpdateInventoryControls();
+        _condition.Text = "Loading…";
+        _condition.ForeColor = SystemColors.GrayText;
+        try
+        {
+            var lookup = await inventory.LoadAsync(cardId, _appClosing.Token);
+            if (lookup.Card is not { } card)
+            {
+                _console.Write(ConsoleLevel.Error, "sheet", $"Card ID \"{cardId}\" is not in the inventory sheet; nothing was loaded.");
+                UnloadCard();
+                ShowNoCard();
+                return;
+            }
+
+            if (lookup.Matches > 1)
+            {
+                _console.Write(ConsoleLevel.Warning, "sheet",
+                    $"Card ID \"{cardId}\" is on {lookup.Matches} rows of the sheet; the first one (row {card.RowNumber}) is loaded and will get the results.");
+            }
+
+            ApplyCard(card);
+        }
+        catch (InventoryException ex)
+        {
+            _console.Write(ConsoleLevel.Error, "sheet", $"Could not load \"{cardId}\": {ex.Message}");
+            UnloadCard();
+            ShowNoCard();
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
+        }
+        finally
+        {
+            _sheetBusy = false;
+            UpdateInventoryControls();
+        }
+    }
+
+    /// <summary>
+    /// Fills the form from the card's row: Brand from Manufacturer, Model (GPU-Z's when the sheet's has a "?"), Variant,
+    /// the Overall Condition and the Passed boxes. Warns about a card found defective before, and unticks FurMark for a
+    /// passive card. Suffix stays as typed.
+    /// </summary>
+    private void ApplyCard(InventoryCard card)
+    {
+        _loadedCard = card;
+        _cardId.Text = card.CardId; // same ID, the sheet's spelling: keeps the card loaded
+        _brand.Text = card.Manufacturer;
+        _variant.Text = card.Variant;
+        if (!card.ModelIsUncertain)
+        {
+            _model.Text = card.Model;
+        }
+        else if (_dumpCard is not null)
+        {
+            _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
+            _console.Write(ConsoleLevel.Warning, "sheet",
+                $"The sheet's model \"{card.Model}\" has a question mark (not identified yet): using the model GPU-Z detected, \"{_model.Text}\".");
+        }
+        else
+        {
+            _model.Text = card.Model;
+            _console.Write(ConsoleLevel.Warning, "sheet",
+                $"The sheet's model \"{card.Model}\" has a question mark (not identified yet), and GPU-Z has not detected the card: check Model before starting.");
+        }
+
+        var condition = card.Condition.Length == 0 ? InventoryValues.Unknown : card.Condition;
+        ShowCondition(condition);
+        foreach (var row in _rows)
+            row.SetPassed(card.Steps.TryGetValue(row.Config.Id, out var ticked) ? ticked : null);
+
+        _console.Write(ConsoleLevel.Success, "sheet",
+            $"Loaded {card.CardId} (row {card.RowNumber}): {string.Join(' ', new[] { card.Manufacturer, card.Model, card.Variant }.Where(s => s.Length > 0))}, {condition}.");
+        if (card.IsDefective)
+        {
+            _console.Write(ConsoleLevel.Warning, "sheet",
+                $"This card was found defective before (Overall Condition: {condition}). The form works as usual, e.g. to re-test it after a repair.");
+        }
+
+        if (card.IsPassive && _rows.FirstOrDefault(r => r.Config.Id == "furmark") is { } furmark && furmark.Check.Checked)
+        {
+            furmark.Check.Checked = false;
+            _console.Write(ConsoleLevel.Warning, "furmark",
+                "Passive cooler: FurMark is unticked so its load doesn't overheat the card. Ticking it again asks to confirm at Start.");
+        }
+    }
+
+    private void ShowCondition(string condition)
+    {
+        _condition.Text = $"Overall Condition: {condition}";
+        _condition.ForeColor = condition.Equals(InventoryValues.FullyFunctional, StringComparison.OrdinalIgnoreCase) ? Color.ForestGreen
+            : InventoryValues.IsDefective(condition) ? Color.Firebrick
+            : SystemColors.ControlText;
+    }
+
+    /// <summary>
+    /// With results not yet written, asks whether to discard them before <paramref name="action"/>. True = go on.
+    /// </summary>
+    private bool ConfirmDiscardPending(string action)
+    {
+        if (_pending is null)
+            return true;
+
+        var answer = MessageBox.Show(this,
+            $"The last job's results for {_pending.CardId} are not written to the inventory sheet yet.{Environment.NewLine}{Environment.NewLine}" +
+            $"Discard them and {action}? Choose No to keep them (Write results sends them).",
+            "GpuBenchRunner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes)
+            return false;
+
+        _console.Write(ConsoleLevel.Warning, "sheet", $"Discarded the unwritten results for {_pending.CardId}.");
+        _pending = null;
+        UpdateInventoryControls();
+        return true;
+    }
+
+    /// <summary>After a job: writes its results to the loaded card's row, unless the operator cancelled it.</summary>
+    private async Task WriteJobResultsAsync(InventoryCard? card, JobResult result)
+    {
+        if (card is null)
+        {
+            if (_inventory is not null && result.Outcome != JobOutcome.Cancelled)
+                _console.Write(ConsoleLevel.Info, "sheet", "No card was loaded from the inventory sheet, so nothing is written there.");
+            return;
+        }
+
+        if (InventoryResults.From(result) is not { } results)
+        {
+            _console.Write(ConsoleLevel.Info, "sheet", $"Cancelled: nothing is written to the inventory sheet for {card.CardId}.");
+            return;
+        }
+
+        if (results.Stable is null)
+        {
+            _console.Write(ConsoleLevel.Info, "sheet",
+                "Stable? and Overall Condition are left as they are: they need GPU-Z, OCCT VRAM and Unigine Heaven in the same job.");
+        }
+
+        await WriteResultsAsync(card.CardId, results);
+    }
+
+    private async Task WritePendingAsync()
+    {
+        if (_pending is { } pending)
+            await WriteResultsAsync(pending.CardId, pending.Results);
+    }
+
+    /// <summary>
+    /// Writes results to the card's row (3 attempts). When they can't be written they are kept, and the Write results
+    /// button sends them later.
+    /// </summary>
+    private async Task WriteResultsAsync(string cardId, InventoryResults results)
+    {
+        if (_inventory is not { } inventory)
+        {
+            _pending = new PendingResults(cardId, results);
+            _console.Write(ConsoleLevel.Warning, "sheet",
+                $"The inventory sheet is not connected ({_sheetStatus.Text}); the results for {cardId} are kept for Write results.");
+            UpdateInventoryControls();
+            return;
+        }
+
+        _sheetBusy = true;
+        UpdateInventoryControls();
+        try
+        {
+            var row = await inventory.WriteAsync(cardId, results,
+                (attempt, ex) => _console.Write(ConsoleLevel.Warning, "sheet",
+                    $"Writing to the sheet failed (attempt {attempt} of {InventoryService.WriteAttempts}): {ex.Message} Trying again…"),
+                _appClosing.Token);
+            _pending = null;
+            _console.Write(ConsoleLevel.Success, "sheet",
+                $"Wrote {cardId} (row {row}): {results.Describe(_config.Inventory.Columns)}.");
+
+            if (_loadedCard is { } loaded && loaded.CardId.Equals(cardId, StringComparison.OrdinalIgnoreCase))
+            {
+                var steps = new Dictionary<string, bool>(loaded.Steps, StringComparer.OrdinalIgnoreCase);
+                foreach (var (id, ticked) in results.Steps)
+                    steps[id] = ticked;
+                _loadedCard = loaded with { Steps = steps, Condition = results.Condition ?? loaded.Condition };
+                foreach (var stepRow in _rows)
+                    stepRow.SetPassed(steps.TryGetValue(stepRow.Config.Id, out var ticked) ? ticked : null);
+                if (results.Condition is { } condition)
+                    ShowCondition(condition);
+            }
+        }
+        catch (InventoryException ex)
+        {
+            _pending = new PendingResults(cardId, results);
+            _console.Write(ConsoleLevel.Warning, "sheet",
+                $"Could not write the results for {cardId}: {ex.Message} They are kept: press Write results to send them.");
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
+        }
+        finally
+        {
+            _sheetBusy = false;
+            UpdateInventoryControls();
+        }
+    }
+
     // ---------------------------------------------------------------- temperature
 
     private void StartTemperatureMonitor()
@@ -899,6 +1283,26 @@ internal sealed class MainForm : Form
             return;
         }
 
+        if (!ConfirmDiscardPending("start a new job"))
+            return;
+
+        // A passive card had FurMark unticked when it was loaded; ticking it again needs a yes.
+        if (_loadedCard is { IsPassive: true } passive && stepIds.Contains("furmark", StringComparer.OrdinalIgnoreCase))
+        {
+            var answer = MessageBox.Show(this,
+                $"{passive.CardId} has a passive cooler (no fans). FurMark's unrealistic load can overheat it.{Environment.NewLine}{Environment.NewLine}Run FurMark on it anyway?",
+                "GpuBenchRunner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes)
+            {
+                _console.Write(ConsoleLevel.Info, "app", "Job not started: untick FurMark for this passive card, or confirm to run it.");
+                return;
+            }
+
+            _console.Write(ConsoleLevel.Warning, "furmark", $"Running FurMark on {passive.CardId} despite its passive cooler, as confirmed.");
+        }
+
+        // Results go to the card loaded when the job starts (the Card ID box is locked while it runs).
+        var sheetCard = _loadedCard;
         SaveHistory();
         foreach (var row in _rows)
             row.SetState(StepState.Pending);
@@ -920,8 +1324,11 @@ internal sealed class MainForm : Form
             {
                 JobOutcome.Passed => $"Passed: {result.SavedFiles.Count} screenshot(s) saved.",
                 JobOutcome.Aborted => "Aborted: nothing saved to the synced folder.",
+                JobOutcome.Cancelled => "Cancelled: nothing saved to the synced folder.",
                 _ => "Failed: nothing saved to the synced folder.",
             };
+
+            await WriteJobResultsAsync(sheetCard, result);
 
             // New screenshots are in the synced folders: make sure the client is there to upload them.
             if (result.Outcome == JobOutcome.Passed)
@@ -954,9 +1361,10 @@ internal sealed class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
-        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse })
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _cardId, _sheetId })
             field.Enabled = !running;
         UpdateTeraBoxOpen();
+        UpdateInventoryControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
 
@@ -965,3 +1373,6 @@ internal sealed class MainForm : Form
         RefreshTargets();
     }
 }
+
+/// <summary>A job's results that could not be written to the inventory sheet yet.</summary>
+internal sealed record PendingResults(string CardId, InventoryResults Results);
