@@ -190,7 +190,9 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   overhangs the screen edges by ~10 px). OCCT's minimum is ~900x705 at 100%: if START would be off screen (175% on
   1080p) the step fails at once. `OcctLayout` positions are `Spot`s measured at 100% scale and anchored to a window edge, corner or centre
   (`Resolve` × `GetDpiForWindow`/96), so they hold at any window size and display scale (checked at 1525x900 100% and
-  1920x1020 150%; at 150% OCCT's minimum height makes the window 1057 px, cut off below the screen). Clicks:
+  1920x1020 150%; at 150% OCCT's minimum height makes the window 1057 px, cut off below the screen). When a newer
+  OCCT is out, it opens a centred "Update available !" dialog at launch (red (206,37,46) header, grey (48,48,53)
+  body): before every click and every pixel check (`Capture`) the step looks for it and clicks Cancel, never Update. Clicks:
   Stability Test → VRAM → START; the free version's pop-up START turns
   from dim (44,83,38) to bright green (79,182,58) after ~10 s and is clicked. After duration + 15 s it opens
   Monitoring, expands the status panel when it is not expanded (expanded = the wide red (206,37,46) Go Back button at
