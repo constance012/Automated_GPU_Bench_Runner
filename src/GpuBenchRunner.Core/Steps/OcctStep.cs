@@ -8,7 +8,8 @@ namespace GpuBenchRunner.Core.Steps;
 /// OCCT 17.1 VRAM test, driven without a command line (that needs an Enterprise licence):
 /// <list type="number">
 /// <item>Before launch, write the VRAM test, duration and memory share into OCCT.config.json (OCCT must be closed).</item>
-/// <item>Launch OCCT (OCCT.exe starts OCCTGUI.exe), open Stability Test → VRAM, click START.</item>
+/// <item>Launch OCCT (OCCT.exe starts OCCTGUI.exe), open Stability Test → VRAM, click START. The "Update available"
+/// dialog OCCT opens at launch when a newer version is out is cancelled before each click and pixel check.</item>
 /// <item>The free version shows a support pop-up whose START unlocks after a countdown: click it once it unlocks.</item>
 /// <item>Wait the duration plus a margin, open Monitoring, expand the status panel, confirm the run finished and check
 /// the status dots for errors.</item>
@@ -70,14 +71,19 @@ public sealed class OcctStep : IBenchmarkStep
         context.Info($"OCCT window: {bounds.Width}x{bounds.Height} px at {scale * 100:0}% display scale.");
         EnsureStartIsOnScreen(context, bounds, scale);
 
+        // OCCT checks for updates at launch and, when a newer version is out, opens a dialog that swallows clicks.
+        // Every click below is preceded by a look for it (and so is every pixel check, through Capture).
+        CloseUpdateDialog(context);
         Click(context, OcctLayout.StabilityTest);
         await context.WaitWatchingAsync(TimeSpan.FromSeconds(1.5), cancellationToken).ConfigureAwait(false);
+        CloseUpdateDialog(context);
         Click(context, OcctLayout.VramTest);
         await context.WaitWatchingAsync(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task StartAsync(StepContext context, CancellationToken cancellationToken)
     {
+        CloseUpdateDialog(context);
         Click(context, OcctLayout.Start);
         context.Info("START clicked.");
 
@@ -285,13 +291,36 @@ public sealed class OcctStep : IBenchmarkStep
         }
     }
 
-    /// <summary>Brings OCCT to the front and captures it, so pixel checks never read another window on top.</summary>
+    /// <summary>
+    /// Brings OCCT to the front and captures it, so pixel checks never read another window on top. When OCCT's update
+    /// dialog is open, clicks its Cancel first (up to three times) and captures again.
+    /// </summary>
     private static Bitmap Capture(StepContext context)
     {
-        context.ThrowIfCrashed();
-        WindowCapture.BringToFront(context.MainWindow);
-        Thread.Sleep(300);
-        return WindowCapture.CaptureBitmap(context.MainWindow);
+        for (var cancelClicks = 0; ; cancelClicks++)
+        {
+            context.ThrowIfCrashed();
+            WindowCapture.BringToFront(context.MainWindow);
+            Thread.Sleep(300);
+            var frame = WindowCapture.CaptureBitmap(context.MainWindow);
+            if (!OcctLayout.IsUpdateDialogShown(frame, ScaleOf(context), WindowCapture.GetVisibleBounds(context.MainWindow).Size))
+                return frame;
+
+            frame.Dispose();
+            if (cancelClicks == 3)
+                throw new InvalidOperationException("OCCT's update dialog stayed open after clicking its Cancel button 3 times.");
+            context.Info(cancelClicks == 0
+                ? "OCCT's update dialog is open: clicking Cancel (the runner never updates OCCT)."
+                : "OCCT's update dialog is still open: clicking Cancel again.");
+            Click(context, OcctLayout.UpdateCancel);
+            Thread.Sleep(1000);
+        }
+    }
+
+    /// <summary>Closes OCCT's update dialog when it is open, before a click it would swallow.</summary>
+    private static void CloseUpdateDialog(StepContext context)
+    {
+        using var frame = Capture(context);
     }
 
     private static TimeSpan Duration(StepContext context) =>

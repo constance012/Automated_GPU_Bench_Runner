@@ -150,6 +150,73 @@ public class OcctLayoutTests
 
     private static readonly Color ButtonRed = Color.FromArgb(206, 37, 46);
 
+    /// <summary>
+    /// OCCT 17.1.10's "Update available !" dialog as measured at 100%: 501x186 units centred in the window, a 50-unit
+    /// red header with a white icon, title and close cross, a grey body with white text, and red Cancel and Update
+    /// buttons. The rest of the window is dimmed.
+    /// </summary>
+    private static Action<Graphics> UpdateDialog(Size window, double scale) => g =>
+    {
+        var cx = window.Width / 2;
+        var cy = window.Height / 2;
+        void At(Color c, int x, int y, int w, int h) => Fill(g, c, cx + S(x, scale), cy + S(y, scale), S(w, scale), S(h, scale));
+
+        Fill(g, Color.FromArgb(10, 10, 11), 0, 0, window.Width, window.Height);
+        At(ButtonRed, -250, -93, 501, 50);
+        At(Color.White, -235, -80, 26, 26); // icon
+        At(Color.White, -194, -78, 177, 20); // "Update available !"
+        At(Color.White, 220, -74, 12, 12); // close cross
+        At(Bar, -250, -43, 501, 136);
+        At(Color.White, -168, -15, 338, 40); // "OCCT version … is available ! Would you like to update ?"
+        At(ButtonRed, -95, 39, 80, 34); // Cancel
+        At(ButtonRed, 3, 39, 85, 34); // Update
+        At(Color.White, -77, 46, 44, 18);
+        At(Color.White, 18, 46, 56, 18);
+    };
+
+    [Theory]
+    [InlineData(1.0, 1525, 900, 900)]
+    [InlineData(1.25, 1906, 1032, 1032)]
+    [InlineData(1.5, 1920, 1020, 1057)] // OCCT's minimum height pushes the window's bottom under the taskbar
+    public void Update_dialog_is_recognised_and_its_Cancel_is_clicked(double scale, int width, int frameHeight, int windowHeight)
+    {
+        var window = new Size(width, windowHeight);
+
+        using (var dialog = Frame(UpdateDialog(window, scale), width, frameHeight, scale))
+        {
+            Assert.True(OcctLayout.IsUpdateDialogShown(dialog, scale, window));
+            var cancel = OcctLayout.Resolve(OcctLayout.UpdateCancel, window, scale);
+            // On the Cancel button (left of Update), its label included.
+            Assert.InRange(cancel.X, width / 2 - S(95, scale), width / 2 - S(95, scale) + S(80, scale) - 1);
+            Assert.InRange(cancel.Y, windowHeight / 2 + S(39, scale), windowHeight / 2 + S(39, scale) + S(34, scale) - 1);
+        }
+
+        using (var blank = Frame(width: width, height: frameHeight, scale: scale))
+            Assert.False(OcctLayout.IsUpdateDialogShown(blank, scale, window));
+    }
+
+    [Fact]
+    public void Reference_window_update_Cancel_matches_the_measured_one() =>
+        Assert.Equal(new Point(707, 505), OcctLayout.Resolve(OcctLayout.UpdateCancel, new Size(1525, 900), 1.0));
+
+    [Fact]
+    public void The_support_popup_and_the_status_panel_are_not_the_update_dialog()
+    {
+        var window = new Size(1525, 900);
+
+        // Support pop-up: a large grey panel with its green START at the bottom, no red header across the centre.
+        using (var popup = Frame(g =>
+               {
+                   Fill(g, Bar, 762 - 350, 450 - 360, 700, 760);
+                   Fill(g, Green, 762 - 110, 450 + 290, 220, 45);
+               }))
+            Assert.False(OcctLayout.IsUpdateDialogShown(popup, 1.0, window));
+
+        // A red band across the centre without the grey body and Cancel button below it.
+        using (var band = Frame(g => Fill(g, ButtonRed, 0, 450 - 93, 1525, 50)))
+            Assert.False(OcctLayout.IsUpdateDialogShown(band, 1.0, window));
+    }
+
     [Theory]
     [InlineData(850, 1.0, 1525, 900, 2)]
     [InlineData(912, 1.0, 1525, 900, 2)] // a longer CPU name pushes the GPU section right
