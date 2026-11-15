@@ -12,6 +12,8 @@ public sealed class AppConfig
 
     public TeraBoxConfig TeraBox { get; set; } = new();
 
+    public InventoryConfig Inventory { get; set; } = new();
+
     /// <summary>
     /// Where steps save PNGs until every step has finished. Must be outside the synced folder. Empty means
     /// <c>%LocalAppData%\GpuBenchRunner\staging</c>.
@@ -82,6 +84,7 @@ public sealed class AppConfig
         if (Watchdog.Enabled && Watchdog.WarnTemperatureC >= Watchdog.MaxTemperatureC)
             errors.Add("watchdog.warnTemperatureC must be below watchdog.maxTemperatureC.");
 
+        errors.AddRange(Inventory.Validate());
         return errors;
     }
 }
