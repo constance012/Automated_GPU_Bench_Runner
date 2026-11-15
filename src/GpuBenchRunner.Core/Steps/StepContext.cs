@@ -53,6 +53,15 @@ public sealed class StepContext
 
     public IReadOnlyCollection<Process> Processes => _processes;
 
+    /// <summary>
+    /// Why the card failed this step although it ran to the end (OCCT found VRAM errors); null when it passed. The
+    /// screenshot is still saved and the job goes on, but the step counts as failed in the inventory sheet.
+    /// </summary>
+    public string? FailedCheck { get; private set; }
+
+    /// <summary>Marks the step as failed for the card while letting it finish and save its screenshot.</summary>
+    public void FailCheck(string reason) => FailedCheck ??= reason;
+
     public void Info(string message) => Report(ConsoleLevel.Info, message);
 
     public void Success(string message) => Report(ConsoleLevel.Success, message);

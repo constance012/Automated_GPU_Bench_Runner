@@ -145,7 +145,10 @@ public sealed class OcctStep : IBenchmarkStep
             if (finished)
             {
                 if (errors)
+                {
                     context.Warn("OCCT reports VRAM errors (red status). The screenshot is still saved.");
+                    context.FailCheck("OCCT reported VRAM errors.");
+                }
                 else
                     context.Success("OCCT finished: no errors detected.");
                 return;
