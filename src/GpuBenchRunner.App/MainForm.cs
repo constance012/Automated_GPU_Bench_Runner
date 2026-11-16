@@ -391,7 +391,7 @@ internal sealed class MainForm : Form
             row.BrowseExe.Click += (_, _) => BrowseExe(row.ExePath, $"Choose the {row.Config.DisplayName} executable", () => SaveStepSettings(row));
             row.BrowseFolder.Click += (_, _) => BrowseFolder(row);
             row.OpenFolder.Click += (_, _) => OpenFolder(row);
-            _toolTip.SetToolTip(row.OpenFolder, "Open the screenshots folder in Explorer");
+            _toolTip.SetToolTip(row.OpenFolder, "Open this card's saved screenshot, or its folder in Explorer when it is not saved yet");
         }
 
         _teraBoxPath.Leave += (_, _) => SaveTeraBoxPath();
@@ -807,14 +807,18 @@ internal sealed class MainForm : Form
             return;
         }
 
+        // The card's screenshot when it is saved, else its brand or model subfolder, else the step's folder.
         var target = folder;
         var card = CurrentCard();
         if (!string.IsNullOrWhiteSpace(card.Brand) && !string.IsNullOrWhiteSpace(card.Model))
         {
             try
             {
-                var subfolder = Path.GetDirectoryName(Path.Combine(folder, row.Config.BuildRelativeOutputPath(card)));
-                if (Directory.Exists(subfolder))
+                var screenshot = Path.Combine(folder, row.Config.BuildRelativeOutputPath(card));
+                var subfolder = Path.GetDirectoryName(screenshot);
+                if (File.Exists(screenshot))
+                    target = screenshot;
+                else if (Directory.Exists(subfolder))
                     target = subfolder;
             }
             catch (Exception ex) when (ex is FileNameTemplateException or ArgumentException)
@@ -823,6 +827,8 @@ internal sealed class MainForm : Form
             }
         }
 
+        // Through explorer.exe for a file too: the image opens in the default viewer as the signed-in user, not as admin
+        // (the Photos app does not run elevated).
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true })?.Dispose();
