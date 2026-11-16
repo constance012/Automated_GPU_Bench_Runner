@@ -92,6 +92,25 @@ public sealed class InventorySheet
         return new CardLookup(first, matches);
     }
 
+    /// <summary>
+    /// Every card for the Card ID suggestions, in sheet order: rows without a Card ID are skipped, and an ID on several
+    /// rows is listed once (its first row, the one Load uses).
+    /// </summary>
+    public IReadOnlyList<CardSummary> ListCards()
+    {
+        var columns = _config.Columns;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cards = new List<CardSummary>();
+        for (var r = _config.HeaderRow; r < _rows.Count; r++)
+        {
+            var id = Cell(r, columns.CardId);
+            if (id.Length > 0 && seen.Add(id))
+                cards.Add(new CardSummary(id, Cell(r, columns.Model), Cell(r, columns.Condition)));
+        }
+
+        return cards;
+    }
+
     /// <summary>The cells to write for a card's results, in the card's row.</summary>
     public IReadOnlyList<CellUpdate> BuildUpdates(int rowNumber, InventoryResults results)
     {

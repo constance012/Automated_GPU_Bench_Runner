@@ -12,6 +12,19 @@ public sealed class InventoryService(ISheetsApi api, InventoryConfig config, Tim
 
     public string Account => api.Account;
 
+    /// <summary>
+    /// Raised with the sheet's card list every time the tab is read (loading a card, writing results, listing the
+    /// cards), so the suggestions stay current at no extra cost. Raised on whatever thread the read finished on.
+    /// </summary>
+    public event Action<IReadOnlyList<CardSummary>>? CardsRead;
+
+    /// <summary>Reads every card for the Card ID suggestions (also raises <see cref="CardsRead"/>).</summary>
+    public async Task<IReadOnlyList<CardSummary>> ListCardsAsync(CancellationToken cancellationToken = default)
+    {
+        var sheet = await ReadAsync(cancellationToken).ConfigureAwait(false);
+        return sheet.ListCards();
+    }
+
     /// <summary>Looks a card up by its Card ID: the first matching row, and how many rows matched.</summary>
     public async Task<CardLookup> LoadAsync(string cardId, CancellationToken cancellationToken = default)
     {
@@ -53,6 +66,8 @@ public sealed class InventoryService(ISheetsApi api, InventoryConfig config, Tim
     private async Task<InventorySheet> ReadAsync(CancellationToken cancellationToken)
     {
         var rows = await api.GetRowsAsync(InventorySheet.TabRange(config.SheetName), cancellationToken).ConfigureAwait(false);
-        return new InventorySheet(config, rows);
+        var sheet = new InventorySheet(config, rows);
+        CardsRead?.Invoke(sheet.ListCards());
+        return sheet;
     }
 }
