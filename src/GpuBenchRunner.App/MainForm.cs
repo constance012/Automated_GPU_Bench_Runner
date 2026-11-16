@@ -51,6 +51,10 @@ internal sealed class MainForm : Form
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private readonly TextBox _cardId = new() { Width = 260 };
     private readonly Button _loadCard = new() { Text = "Load", AutoSize = true };
+    private readonly Button _refreshCards = new() { Text = "Refresh", AutoSize = true };
+    private CardSuggestionList _cardSuggestions = null!; // made in WireEvents, once the box is on the form
+    private InventoryService? _refreshingCards;
+    private DateTime _cardsReadAt;
     private readonly Label _condition = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     private readonly Button _writeResults = new() { Text = "Write results", AutoSize = true, Enabled = false };
     private readonly TextBox _sheetId = new() { Dock = DockStyle.Fill };
@@ -175,7 +179,7 @@ internal sealed class MainForm : Form
         var cardRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         _cardId.Margin = new Padding(3, 4, 3, 3);
         _condition.Margin = new Padding(8, 8, 8, 0);
-        cardRow.Controls.AddRange([_cardId, _loadCard, _condition, _writeResults]);
+        cardRow.Controls.AddRange([_cardId, _loadCard, _refreshCards, _condition, _writeResults]);
         fields.Controls.Add(cardRow, 1, 0);
         fields.SetColumnSpan(cardRow, 3);
 
@@ -401,18 +405,22 @@ internal sealed class MainForm : Form
         _start.Click += async (_, _) => await StartJobAsync();
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
 
+        _cardSuggestions = new CardSuggestionList(_cardId, this);
         _cardId.TextChanged += (_, _) => OnCardIdChanged();
         _cardId.KeyDown += async (_, e) =>
         {
-            if (e.KeyCode != Keys.Enter)
+            // With the suggestions open, the arrows and Enter pick a Card ID (filling the box, not loading it).
+            if (_cardSuggestions.HandleKey(e) || e.KeyCode != Keys.Enter)
                 return;
             e.SuppressKeyPress = true;
             if (_loadCard.Enabled)
                 await LoadCardAsync();
         };
         _loadCard.Click += async (_, _) => await LoadCardAsync();
+        _refreshCards.Click += async (_, _) => await RefreshCardsAsync(log: true);
         _writeResults.Click += async (_, _) => await WritePendingAsync();
         _toolTip.SetToolTip(_loadCard, "Fill Brand, Model and Variant from the inventory sheet (Enter in the Card ID box does the same)");
+        _toolTip.SetToolTip(_refreshCards, "Read the Card IDs from the inventory sheet again, for the suggestions shown as you type");
         _toolTip.SetToolTip(_writeResults, "Send the last job's results to the inventory sheet; they could not be written when the job ended");
         _sheetId.Leave += (_, _) => SaveSheetId();
         ShowNoCard();
@@ -981,7 +989,9 @@ internal sealed class MainForm : Form
             try
             {
                 _account = GoogleServiceAccount.Load(keyPath, Http);
-                _inventory = new InventoryService(new GoogleSheetsApi(Http, _account, spreadsheetId), settings);
+                var service = new InventoryService(new GoogleSheetsApi(Http, _account, spreadsheetId), settings);
+                service.CardsRead += cards => OnCardsRead(service, cards);
+                _inventory = service;
                 status = $"Signed in as {_account.Email}: load a card by its Card ID.";
                 color = Color.ForestGreen;
             }
@@ -996,7 +1006,85 @@ internal sealed class MainForm : Form
         _toolTip.SetToolTip(_sheetStatus, status);
         if (log && spreadsheetId.Length > 0)
             _console.Write(_inventory is null ? ConsoleLevel.Warning : ConsoleLevel.Info, "sheet", status);
+
+        // Suggest from the list saved last time right away, and read the sheet's current one in the background.
+        _cardSuggestions.Cards = spreadsheetId.Length == 0
+            ? []
+            : CardListCache.Load(_userDir, spreadsheetId, settings.SheetName)?.Cards ?? [];
         UpdateInventoryControls();
+        if (_inventory is not null)
+            _ = RefreshCardsAsync(log);
+    }
+
+    /// <summary>
+    /// Reads the Card ID list from the sheet for the suggestions (the Refresh button, startup, a new sheet link, the end
+    /// of a job). The list itself arrives through <see cref="OnCardsRead"/>, like after any other read of the sheet.
+    /// </summary>
+    private async Task RefreshCardsAsync(bool log)
+    {
+        if (_inventory is not { } inventory || _refreshingCards == inventory)
+            return;
+
+        _refreshingCards = inventory;
+        UpdateInventoryControls();
+        try
+        {
+            var cards = await inventory.ListCardsAsync(_appClosing.Token);
+            if (log && inventory == _inventory)
+                _console.Write(ConsoleLevel.Info, "sheet", $"Card ID suggestions: {cards.Count} cards read from the sheet.");
+        }
+        catch (InventoryException ex)
+        {
+            if (inventory == _inventory)
+            {
+                var kept = _cardSuggestions.Cards.Count > 0 ? $" The suggestions keep the list saved last time ({_cardSuggestions.Cards.Count} cards)." : string.Empty;
+                _console.Write(ConsoleLevel.Warning, "sheet", $"Could not read the Card ID list for the suggestions: {ex.Message}{kept}");
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The app is closing, or another sheet link replaced this connection meanwhile.
+        }
+        finally
+        {
+            if (_refreshingCards == inventory)
+                _refreshingCards = null;
+            if (!IsDisposed)
+                UpdateInventoryControls();
+        }
+    }
+
+    /// <summary>
+    /// Every read of the sheet brings its card list: show it in the suggestions and save it for next time. Raised on a
+    /// background thread; a list from a connection replaced since (another sheet link) is dropped.
+    /// </summary>
+    private void OnCardsRead(InventoryService service, IReadOnlyList<CardSummary> cards)
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (service != _inventory || IsDisposed)
+                    return;
+                _cardsReadAt = DateTime.UtcNow;
+                _cardSuggestions.Cards = cards;
+                try
+                {
+                    CardListCache.Save(_userDir, InventoryConfig.ParseSpreadsheetId(_config.Inventory.SpreadsheetId),
+                        _config.Inventory.SheetName, cards, DateTimeOffset.Now);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _console.Write(ConsoleLevel.Warning, "sheet", $"Could not save the Card ID list to {CardListCache.FileName}: {ex.Message}");
+                }
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The form's window is gone (closing).
+        }
     }
 
     private void SaveSheetId()
@@ -1017,6 +1105,7 @@ internal sealed class MainForm : Form
     {
         var idle = _runner is null && !_sheetBusy;
         _loadCard.Enabled = idle && _inventory is not null && _cardId.Text.Trim().Length > 0;
+        _refreshCards.Enabled = _runner is null && _inventory is not null && _refreshingCards is null;
         _writeResults.Visible = _pending is not null;
         _writeResults.Enabled = idle && _pending is not null && _inventory is not null;
         _cardId.Enabled = _sheetId.Enabled = _runner is null && !_sheetBusy;
@@ -1051,6 +1140,7 @@ internal sealed class MainForm : Form
         var cardId = _cardId.Text.Trim();
         if (cardId.Length == 0 || _inventory is not { } inventory)
             return;
+        _cardSuggestions.Hide();
         if (!ConfirmDiscardPending("load another card"))
             return;
 
@@ -1102,7 +1192,7 @@ internal sealed class MainForm : Form
     private void ApplyCard(InventoryCard card)
     {
         _loadedCard = card;
-        _cardId.Text = card.CardId; // same ID, the sheet's spelling: keeps the card loaded
+        _cardSuggestions.SetTextQuietly(card.CardId); // same ID, the sheet's spelling: keeps the card loaded
         _brand.Text = card.Manufacturer;
         _variant.Text = card.Variant;
         if (!card.ModelIsUncertain)
@@ -1328,7 +1418,13 @@ internal sealed class MainForm : Form
                 _ => "Failed: nothing saved to the synced folder.",
             };
 
+            var jobEnded = DateTime.UtcNow;
             await WriteJobResultsAsync(sheetCard, result);
+
+            // Cards may have been added to the sheet during the job: refresh the suggestions in the background, unless
+            // writing the results just read the sheet.
+            if (_cardsReadAt < jobEnded)
+                _ = RefreshCardsAsync(log: false);
 
             // New screenshots are in the synced folders: make sure the client is there to upload them.
             if (result.Outcome == JobOutcome.Passed)
