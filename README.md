@@ -130,7 +130,12 @@ Google service account, so there is no sign-in to renew:
 3. Share the sheet with the service account's email (`...@....iam.gserviceaccount.com`) as an **editor**.
 4. Paste the sheet's link into the form's **Inventory sheet** box; its status shows the account it signed in as.
 
-On the form, type a **Card ID** and press **Load** (or Enter). Brand comes from Manufacturer, then Model and Variant;
+On the form, type a **Card ID** and press **Load** (or Enter). As you type, a drop-down suggests the Card IDs that
+contain the text anywhere (ignoring case; those starting with it first), each with its model and Overall Condition.
+Clicking one, or picking it with the arrow keys and Enter, only fills the box: Load or a second Enter loads it. The list
+is read from the sheet at startup, after each job, whenever the sheet is read anyway (Load, writing results, a new
+sheet link) and with **Refresh**, and saved to `inventory-cards.json` next to the form history, so suggestions work
+as soon as the form opens and when the sheet can't be reached. Brand comes from Manufacturer, then Model and Variant;
 Suffix stays as typed. A model with a `?` (not identified yet) is replaced by GPU-Z's, with a warning. The Overall
 Condition shows next to the ID, and a condition other than Unknown or Fully Functional logs a warning (the card was
 found defective before). A passive cooler unticks FurMark; ticking it again asks to confirm at Start. Each step row's
