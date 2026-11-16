@@ -1,4 +1,5 @@
 using GpuBenchRunner.App.Hardware;
+using GpuBenchRunner.Core.Capture;
 using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.GpuZ;
 using GpuBenchRunner.Core.Heaven;
@@ -834,10 +835,54 @@ internal sealed class MainForm : Form
         {
             AllowSetForegroundWindow(AsfwAny);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true })?.Dispose();
+            _ = BringOpenedWindowForwardAsync(target, isFile: File.Exists(target));
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             _console.Write(ConsoleLevel.Warning, row.Config.Id, $"Could not open {target}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Allowing the viewer to come forward is not always enough (Photos often stays behind the form), so the runner,
+    /// still in front, brings it forward itself: it waits up to 10 s for a window titled with the file's name (Photos'
+    /// title is the file name; other viewers add their own name), or an Explorer window titled with the folder's name,
+    /// and makes it the foreground window. It stops as soon as the form is no longer in front (the window came forward
+    /// by itself, or the operator moved on).
+    /// </summary>
+    private async Task BringOpenedWindowForwardAsync(string target, bool isFile)
+    {
+        var name = isFile ? Path.GetFileNameWithoutExtension(target) : Path.GetFileName(target.TrimEnd('\\', '/'));
+        if (name.Length == 0)
+            return;
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(250);
+            if (IsDisposed || ActiveForm != this)
+                return;
+
+            var window = WindowFinder.FindAll(name, WindowMatchMode.Contains)
+                .FirstOrDefault(w => w.ProcessId != Environment.ProcessId && (isFile || IsExplorer(w.ProcessId)));
+            if (window is not null)
+            {
+                WindowCapture.BringToFront(window.Handle);
+                return;
+            }
+        }
+    }
+
+    private static bool IsExplorer(int processId)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(processId);
+            return process.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 
