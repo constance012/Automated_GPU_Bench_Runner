@@ -112,6 +112,13 @@ warning breaks the build.
   Overall Condition only when gpuz, occt and heaven were all in the job), and `InventoryService` re-finds the row by
   Card ID at write time and tries transient errors 3 times. The form keeps unwritten results for its Write results
   button and asks before discarding them (Load, Start, close). The spreadsheet ID is only in `config.local.json`.
+  Card ID suggestions: every read of the tab raises `InventoryService.CardsRead` with `InventorySheet.ListCards()`
+  (`CardSummary`: ID, model, condition; blank IDs skipped, duplicates once), which the form shows and saves to
+  `inventory-cards.json` (`CardListCache`, keyed by spreadsheet ID and tab). `CardSuggestions.Match` finds the text
+  anywhere in the ID, ignoring case, starts-with first, 12 at most. The App's `CardSuggestionList` is an owner-drawn
+  ListBox laid over the form (WinForms autocomplete only matches prefixes); picking only fills the box, Load or a
+  second Enter loads. Refreshed at startup, on a new sheet link, after every job (unless the write just read the
+  sheet) and by the Refresh button.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -235,7 +242,7 @@ zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, TeraBox
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, TeraBox
 cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
 small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.
