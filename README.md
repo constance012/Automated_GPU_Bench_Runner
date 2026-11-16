@@ -113,7 +113,8 @@ Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle`
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
 a dual-GPU card, it watches every non-integrated GPU and acts on the hottest), `stagingFolder` (empty =
 `%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath` and `inventory` (below). Exe paths and output folders picked in the
-form are saved to `config.local.json`; earlier card values are kept in `form-history.json` for autofill. Both live
+form are saved to `config.local.json` (each step row's **Open** opens the card's saved screenshot in the default image
+viewer, or its folder when it is not saved yet); earlier card values are kept in `form-history.json` for autofill. Both live
 in `%LocalAppData%\GpuBenchRunner` with the staging folder, so the runner folder can be replaced or deleted freely.
 Files left next to the exe by an older version are moved there on first launch. Set `GPUBENCHRUNNER_DATA_DIR` to use
 another settings folder, e.g. for a test run.
