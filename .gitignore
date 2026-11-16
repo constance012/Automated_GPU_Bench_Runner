@@ -514,6 +514,7 @@ gpuz*.xml
 config/config.local.json
 **/config.local.json
 **/form-history.json
+**/inventory-cards.json
 
 # TeraBox / Playwright session data: cookies, tokens, browser profiles
 .playwright-profile/
