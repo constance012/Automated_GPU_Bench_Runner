@@ -828,9 +828,11 @@ internal sealed class MainForm : Form
         }
 
         // Through explorer.exe for a file too: the image opens in the default viewer as the signed-in user, not as admin
-        // (the Photos app does not run elevated).
+        // (the Photos app does not run elevated). The viewer is started by Explorer, not by the runner, so Windows'
+        // focus-stealing rule could keep it behind the form: the runner, in front after the click, lets it come forward.
         try
         {
+            AllowSetForegroundWindow(AsfwAny);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -838,6 +840,13 @@ internal sealed class MainForm : Form
             _console.Write(ConsoleLevel.Warning, row.Config.Id, $"Could not open {target}: {ex.Message}");
         }
     }
+
+    /// <summary>Any process may take the foreground (until the next input), allowed by the process in front.</summary>
+    private const int AsfwAny = -1;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     // ---------------------------------------------------------------- card and validation
 
