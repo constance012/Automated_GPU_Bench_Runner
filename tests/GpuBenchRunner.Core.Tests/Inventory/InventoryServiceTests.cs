@@ -84,6 +84,25 @@ public class InventoryServiceTests
         Assert.Empty(api.Writes);
     }
 
+    [Fact]
+    public async Task Every_read_of_the_sheet_brings_the_card_list_for_the_suggestions()
+    {
+        var api = new FakeSheets(Tab(
+            Row("GPU-001", "Zotac", "GTX 750 Ti", "Mini", "Unknown", "Zotac-750Ti-Mini"),
+            Row("GPU-002", "Palit", "GTX 960", "", "Unstable", "Palit-960")));
+        var service = Service(api);
+        var heard = new List<IReadOnlyList<CardSummary>>();
+        service.CardsRead += heard.Add;
+
+        var listed = await service.ListCardsAsync();
+        await service.LoadAsync("Palit-960");
+        await service.WriteAsync("Palit-960", Results);
+
+        Assert.Equal(["Zotac-750Ti-Mini", "Palit-960"], listed.Select(c => c.CardId));
+        Assert.Equal(3, heard.Count);
+        Assert.All(heard, cards => Assert.Equal(listed, cards));
+    }
+
     internal sealed class FakeSheets(List<IReadOnlyList<string>> rows) : ISheetsApi
     {
         public string Account => "runner@bench.iam.gserviceaccount.com";
