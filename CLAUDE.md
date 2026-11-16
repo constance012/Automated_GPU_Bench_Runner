@@ -115,9 +115,10 @@ warning breaks the build.
   Card ID suggestions: every read of the tab raises `InventoryService.CardsRead` with `InventorySheet.ListCards()`
   (`CardSummary`: ID, model, condition; blank IDs skipped, duplicates once), which the form shows and saves to
   `inventory-cards.json` (`CardListCache`, keyed by spreadsheet ID and tab). `CardSuggestions.Match` finds the text
-  anywhere in the ID, ignoring case, starts-with first, 12 at most. The App's `CardSuggestionList` is an owner-drawn
+  anywhere in the ID, ignoring case, starts-with first, 12 at most. The App's `SuggestionList<T>` is an owner-drawn
   ListBox laid over the form (WinForms autocomplete only matches prefixes); picking only fills the box, Load or a
-  second Enter loads. Refreshed at startup, on a new sheet link, after every job (unless the write just read the
+  second Enter loads. Brand, Model, Variant and Suffix use the same list over their `form-history.json` values (most
+  recent first; their own autocomplete is off, the drop-down button still lists them all). Refreshed at startup, on a new sheet link, after every job (unless the write just read the
   sheet) and by the Refresh button.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 

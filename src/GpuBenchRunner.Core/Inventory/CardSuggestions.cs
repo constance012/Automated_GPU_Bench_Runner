@@ -6,31 +6,42 @@ namespace GpuBenchRunner.Core.Inventory;
 /// <summary>One card in the Card ID suggestions: its ID, with the model and Overall Condition shown beside it.</summary>
 public sealed record CardSummary(string CardId, string Model, string Condition);
 
-/// <summary>Picks the Card IDs to suggest for what the operator typed.</summary>
+/// <summary>
+/// Picks what to suggest for what the operator typed in a card field: the Card IDs from the sheet, or the brands,
+/// models, variants and suffixes typed before (<see cref="FormHistory"/>).
+/// </summary>
 public static class CardSuggestions
 {
     /// <summary>Most suggestions shown at once; typing more narrows them down.</summary>
     public const int MaxShown = 12;
 
+    /// <summary>The cards whose Card ID contains <paramref name="typed"/>; see <see cref="Match{T}"/>.</summary>
+    public static IReadOnlyList<CardSummary> Match(IReadOnlyList<CardSummary> cards, string typed, int max = MaxShown) =>
+        Match(cards, c => c.CardId, typed, max);
+
+    /// <summary>The earlier values containing <paramref name="typed"/>; see <see cref="Match{T}"/>.</summary>
+    public static IReadOnlyList<string> Match(IReadOnlyList<string> values, string typed, int max = MaxShown) =>
+        Match(values, v => v, typed, max);
+
     /// <summary>
-    /// The cards whose Card ID contains <paramref name="typed"/> anywhere, ignoring case and surrounding spaces: those
-    /// that start with it first, each group in sheet order. Nothing is suggested for blank text.
+    /// The items whose text contains <paramref name="typed"/> anywhere, ignoring case and surrounding spaces: those
+    /// that start with it first, each group in the list's order. Nothing is suggested for blank text.
     /// </summary>
-    public static IReadOnlyList<CardSummary> Match(IReadOnlyList<CardSummary> cards, string typed, int max = MaxShown)
+    public static IReadOnlyList<T> Match<T>(IReadOnlyList<T> items, Func<T, string> text, string typed, int max = MaxShown)
     {
-        var text = typed.Trim();
-        if (text.Length == 0)
+        var find = typed.Trim();
+        if (find.Length == 0)
             return [];
 
-        var starting = new List<CardSummary>();
-        var containing = new List<CardSummary>();
-        foreach (var card in cards)
+        var starting = new List<T>();
+        var containing = new List<T>();
+        foreach (var item in items)
         {
-            var at = card.CardId.IndexOf(text, StringComparison.OrdinalIgnoreCase);
+            var at = text(item).IndexOf(find, StringComparison.OrdinalIgnoreCase);
             if (at == 0)
-                starting.Add(card);
+                starting.Add(item);
             else if (at > 0)
-                containing.Add(card);
+                containing.Add(item);
         }
 
         return starting.Concat(containing).Take(max).ToList();

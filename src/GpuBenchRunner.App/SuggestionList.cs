@@ -3,26 +3,34 @@ using GpuBenchRunner.Core.Inventory;
 namespace GpuBenchRunner.App;
 
 /// <summary>
-/// A browser-style drop-down under the Card ID box: as the operator types, it lists the Card IDs that contain the
-/// text anywhere (ignoring case), each with its model and Overall Condition. Picking one (click, or arrow keys and
-/// Enter) only fills the box; the card loads with Load or a second Enter, so a wrong pick loads nothing. WinForms'
-/// own autocomplete only matches the start of the text, hence this list, laid over the form.
+/// A browser-style drop-down under a card field: as the operator types, it lists the items whose text contains what
+/// was typed anywhere, ignoring case (<see cref="CardSuggestions.Match{T}"/>), each with optional grey details beside
+/// it (the Card ID's model and Overall Condition). Picking one (click, or arrow keys and Enter) only fills the box;
+/// a Card ID loads with Load or a second Enter, so a wrong pick loads nothing. WinForms' own autocomplete only matches
+/// the start of the text, hence this list, laid over the form.
 /// </summary>
-internal sealed class CardSuggestionList
+internal sealed class SuggestionList<T>
 {
     private const int MaxVisibleRows = 10;
     private const string Separator = "  ·  ";
 
-    private readonly TextBox _box;
+    private readonly Control _box;
     private readonly Form _host;
     private readonly ListBox _list;
-    private IReadOnlyList<CardSummary> _cards = [];
+    private readonly Func<T, string> _text;
+    private readonly Func<T, IEnumerable<string>> _details;
+    private IReadOnlyList<T> _items = [];
     private bool _quiet;
 
-    public CardSuggestionList(TextBox box, Form host)
+    /// <param name="box">A TextBox, or a ComboBox (its own autocomplete must be off).</param>
+    /// <param name="text">The text matched and put in the box.</param>
+    /// <param name="details">Shown greyed beside the text; blank ones are left out.</param>
+    public SuggestionList(Control box, Form host, Func<T, string> text, Func<T, IEnumerable<string>>? details = null)
     {
         _box = box;
         _host = host;
+        _text = text;
+        _details = details ?? (_ => []);
         _list = new ListBox
         {
             Visible = false,
@@ -48,11 +56,13 @@ internal sealed class CardSuggestionList
 
         _box.TextChanged += (_, _) =>
         {
-            if (!_quiet && _box.Focused)
+            if (!_quiet && _box.ContainsFocus)
                 ShowMatches();
         };
         _box.Leave += (_, _) => HideUnlessFocused();
         _box.EnabledChanged += (_, _) => Hide();
+        if (_box is ComboBox combo)
+            combo.DropDown += (_, _) => Hide(); // its own full list replaces ours
         _host.Deactivate += (_, _) => Hide();
         _host.LocationChanged += (_, _) => Hide();
         _host.Resize += (_, _) => Hide();
@@ -60,13 +70,13 @@ internal sealed class CardSuggestionList
         _host.Controls.Add(_list);
     }
 
-    /// <summary>The cards to suggest from (the sheet's list, or the one saved from it).</summary>
-    public IReadOnlyList<CardSummary> Cards
+    /// <summary>The items to suggest from (the sheet's cards, or the values typed before).</summary>
+    public IReadOnlyList<T> Items
     {
-        get => _cards;
+        get => _items;
         set
         {
-            _cards = value;
+            _items = value;
             if (_list.Visible)
                 ShowMatches();
         }
@@ -75,7 +85,7 @@ internal sealed class CardSuggestionList
     public bool IsShown => _list.Visible;
 
     /// <summary>
-    /// Handles the box's keys while the list is shown: Up and Down move through it, Enter picks the highlighted card
+    /// Handles the box's keys while the list is shown: Up and Down move through it, Enter picks the highlighted item
     /// (only filling the box), Escape closes it. True when the key was used and must not do anything else (Enter must
     /// not load the card).
     /// </summary>
@@ -83,11 +93,14 @@ internal sealed class CardSuggestionList
     {
         if (!_list.Visible)
         {
-            if (e.KeyCode == Keys.Down && _box.Text.Trim().Length > 0)
+            if (e.KeyCode == Keys.Down && !e.Alt && _box.Text.Trim().Length > 0)
             {
                 ShowMatches();
+                if (!_list.Visible)
+                    return false; // nothing matches: a ComboBox keeps its own Down
                 e.Handled = true;
-                return _list.Visible;
+                e.SuppressKeyPress = true;
+                return true;
             }
 
             return false;
@@ -116,7 +129,7 @@ internal sealed class CardSuggestionList
         return true;
     }
 
-    /// <summary>Sets the box's text without opening the list (the form filling in a loaded card's ID).</summary>
+    /// <summary>Sets the box's text without opening the list (the form filling in a loaded card's values).</summary>
     public void SetTextQuietly(string text)
     {
         _quiet = true;
@@ -134,8 +147,8 @@ internal sealed class CardSuggestionList
 
     private void ShowMatches()
     {
-        var matches = CardSuggestions.Match(_cards, _box.Text);
-        if (matches.Count == 0 || !_box.Enabled)
+        var matches = CardSuggestions.Match(_items, _text, _box.Text);
+        if (matches.Count == 0 || !_box.Enabled || _box is ComboBox { DroppedDown: true })
         {
             Hide();
             return;
@@ -150,13 +163,13 @@ internal sealed class CardSuggestionList
 
         _list.BeginUpdate();
         _list.Items.Clear();
-        foreach (var card in matches)
-            _list.Items.Add(card);
+        foreach (var item in matches)
+            _list.Items.Add(item!);
         _list.EndUpdate();
 
         // Under the box, as wide as the widest entry (at least the box's width), kept inside the form.
         var origin = _host.PointToClient(_box.Parent!.PointToScreen(new Point(_box.Left, _box.Bottom)));
-        var widest = matches.Max(c => TextRenderer.MeasureText(Describe(c), _list.Font).Width);
+        var widest = matches.Max(item => TextRenderer.MeasureText(Describe(item), _list.Font).Width);
         var width = Math.Min(Math.Max(_box.Width, widest + 16 + SystemInformation.VerticalScrollBarWidth), _host.ClientSize.Width - origin.X - 4);
         var rows = Math.Min(MaxVisibleRows, matches.Count);
         _list.SetBounds(origin.X, origin.Y + 1, Math.Max(_box.Width, width), rows * _list.ItemHeight + 2);
@@ -166,29 +179,38 @@ internal sealed class CardSuggestionList
 
     private void Pick(int index)
     {
-        if (_list.Items[index] is not CardSummary card)
+        if (_list.Items[index] is not T item)
             return;
         Hide();
-        SetTextQuietly(card.CardId);
+        SetTextQuietly(_text(item));
         _box.Focus();
-        _box.SelectionStart = _box.TextLength;
+        switch (_box)
+        {
+            case TextBoxBase textBox:
+                textBox.SelectionStart = textBox.TextLength;
+                break;
+            case ComboBox combo:
+                combo.SelectionStart = combo.Text.Length;
+                break;
+        }
     }
 
     /// <summary>Focus moving between the box and the list keeps it open; anywhere else closes it.</summary>
     private void HideUnlessFocused() =>
         _host.BeginInvoke(() =>
         {
-            if (!_box.Focused && !_list.Focused)
+            if (!_box.ContainsFocus && !_list.Focused)
                 Hide();
         });
 
-    private static string Describe(CardSummary card) =>
-        string.Join(Separator, new[] { card.CardId, card.Model, card.Condition }.Where(s => s.Length > 0));
+    private string Details(T item) => string.Concat(_details(item).Where(s => s.Length > 0).Select(s => Separator + s));
 
-    /// <summary>The Card ID in the normal colour, then the model and condition greyed.</summary>
+    private string Describe(T item) => _text(item) + Details(item);
+
+    /// <summary>The text in the normal colour, then the details greyed.</summary>
     private void DrawItem(object? sender, DrawItemEventArgs e)
     {
-        if (e.Index < 0 || _list.Items[e.Index] is not CardSummary card)
+        if (e.Index < 0 || _list.Items[e.Index] is not T item)
             return;
 
         var selected = (e.State & DrawItemState.Selected) != 0;
@@ -197,13 +219,14 @@ internal sealed class CardSuggestionList
 
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         var bounds = new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height);
-        TextRenderer.DrawText(e.Graphics, card.CardId, _list.Font, bounds, selected ? SystemColors.HighlightText : SystemColors.WindowText, flags);
+        var text = _text(item);
+        TextRenderer.DrawText(e.Graphics, text, _list.Font, bounds, selected ? SystemColors.HighlightText : SystemColors.WindowText, flags);
 
-        var rest = Describe(card)[card.CardId.Length..];
+        var rest = Details(item);
         if (rest.Length == 0)
             return;
-        var idWidth = TextRenderer.MeasureText(e.Graphics, card.CardId, _list.Font, bounds.Size, flags).Width;
-        var restBounds = bounds with { X = bounds.X + idWidth, Width = Math.Max(0, bounds.Width - idWidth) };
+        var textWidth = TextRenderer.MeasureText(e.Graphics, text, _list.Font, bounds.Size, flags).Width;
+        var restBounds = bounds with { X = bounds.X + textWidth, Width = Math.Max(0, bounds.Width - textWidth) };
         TextRenderer.DrawText(e.Graphics, rest, _list.Font, restBounds, selected ? SystemColors.HighlightText : SystemColors.GrayText,
             flags | TextFormatFlags.EndEllipsis);
     }

@@ -53,7 +53,8 @@ internal sealed class MainForm : Form
     private readonly TextBox _cardId = new() { Width = 260 };
     private readonly Button _loadCard = new() { Text = "Load", AutoSize = true };
     private readonly Button _refreshCards = new() { Text = "Refresh", AutoSize = true };
-    private CardSuggestionList _cardSuggestions = null!; // made in WireEvents, once the box is on the form
+    private SuggestionList<CardSummary> _cardSuggestions = null!; // made in WireEvents, once the box is on the form
+    private readonly Dictionary<ComboBox, SuggestionList<string>> _fieldSuggestions = []; // Brand, Model, Variant, Suffix
     private InventoryService? _refreshingCards;
     private DateTime _cardsReadAt;
     private readonly Label _condition = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
@@ -135,8 +136,6 @@ internal sealed class MainForm : Form
     private static ComboBox CardField() => new()
     {
         DropDownStyle = ComboBoxStyle.DropDown,
-        AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-        AutoCompleteSource = AutoCompleteSource.ListItems,
         Width = 220,
     };
 
@@ -378,7 +377,16 @@ internal sealed class MainForm : Form
     private void WireEvents()
     {
         foreach (var field in new[] { _brand, _model, _variant, _suffix })
+        {
             field.TextChanged += (_, _) => RefreshTargets();
+
+            // Earlier values containing the typed text anywhere, like the Card ID box (the drop-down button still
+            // lists them all, most recent first).
+            var suggestions = new SuggestionList<string>(field, this, value => value);
+            _fieldSuggestions[field] = suggestions;
+            field.KeyDown += (_, e) => suggestions.HandleKey(e);
+        }
+        FillHistory();
 
         foreach (var row in _rows)
         {
@@ -406,7 +414,7 @@ internal sealed class MainForm : Form
         _start.Click += async (_, _) => await StartJobAsync();
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
 
-        _cardSuggestions = new CardSuggestionList(_cardId, this);
+        _cardSuggestions = new SuggestionList<CardSummary>(_cardId, this, c => c.CardId, c => [c.Model, c.Condition]);
         _cardId.TextChanged += (_, _) => OnCardIdChanged();
         _cardId.KeyDown += async (_, e) =>
         {
@@ -577,12 +585,20 @@ internal sealed class MainForm : Form
         Fill(_variant, _history.Variants);
         Fill(_suffix, _history.Suffixes);
 
-        static void Fill(ComboBox box, List<string> values)
+        void Fill(ComboBox box, List<string> values)
         {
             var text = box.Text;
             box.Items.Clear();
             box.Items.AddRange([.. values]);
-            box.Text = text;
+            if (_fieldSuggestions.TryGetValue(box, out var suggestions))
+            {
+                suggestions.Items = [.. values];
+                suggestions.SetTextQuietly(text);
+            }
+            else
+            {
+                box.Text = text;
+            }
         }
     }
 
@@ -1068,7 +1084,7 @@ internal sealed class MainForm : Form
             _console.Write(_inventory is null ? ConsoleLevel.Warning : ConsoleLevel.Info, "sheet", status);
 
         // Suggest from the list saved last time right away, and read the sheet's current one in the background.
-        _cardSuggestions.Cards = spreadsheetId.Length == 0
+        _cardSuggestions.Items = spreadsheetId.Length == 0
             ? []
             : CardListCache.Load(_userDir, spreadsheetId, settings.SheetName)?.Cards ?? [];
         UpdateInventoryControls();
@@ -1097,7 +1113,7 @@ internal sealed class MainForm : Form
         {
             if (inventory == _inventory)
             {
-                var kept = _cardSuggestions.Cards.Count > 0 ? $" The suggestions keep the list saved last time ({_cardSuggestions.Cards.Count} cards)." : string.Empty;
+                var kept = _cardSuggestions.Items.Count > 0 ? $" The suggestions keep the list saved last time ({_cardSuggestions.Items.Count} cards)." : string.Empty;
                 _console.Write(ConsoleLevel.Warning, "sheet", $"Could not read the Card ID list for the suggestions: {ex.Message}{kept}");
             }
         }
@@ -1129,7 +1145,7 @@ internal sealed class MainForm : Form
                 if (service != _inventory || IsDisposed)
                     return;
                 _cardsReadAt = DateTime.UtcNow;
-                _cardSuggestions.Cards = cards;
+                _cardSuggestions.Items = cards;
                 try
                 {
                     CardListCache.Save(_userDir, InventoryConfig.ParseSpreadsheetId(_config.Inventory.SpreadsheetId),

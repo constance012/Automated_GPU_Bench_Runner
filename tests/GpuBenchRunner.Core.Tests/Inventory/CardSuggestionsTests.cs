@@ -25,6 +25,17 @@ public class CardSuggestionsTests
         Assert.Equal(["Zotac-750Ti-Mini", "Gigabyte-1080Ti-AorusXtreme"], Ids(CardSuggestions.Match(Cards, "TI-")));
     }
 
+    [Fact]
+    public void Earlier_brands_and_models_match_the_same_way_most_recent_first()
+    {
+        string[] models = ["RX 580", "GTX 1080 Ti", "gtx 960", "RTX 2080", "GTX 750 Ti"];
+
+        Assert.Equal(["GTX 1080 Ti", "gtx 960", "GTX 750 Ti"], CardSuggestions.Match(models, "gtx"));
+        Assert.Equal(["GTX 1080 Ti", "RTX 2080"], CardSuggestions.Match(models, "080"));
+        Assert.Equal(["GTX 1080 Ti", "GTX 750 Ti"], CardSuggestions.Match(models, " ti"));
+        Assert.Empty(CardSuggestions.Match(models, " "));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
