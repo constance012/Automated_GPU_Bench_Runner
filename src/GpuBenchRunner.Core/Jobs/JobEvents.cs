@@ -16,6 +16,9 @@ public enum StepState
     Passed,
     Failed,
     Skipped,
+
+    /// <summary>Finished and saved its screenshot, but a check failed (OCCT VRAM errors): failed for the card.</summary>
+    FailedCheck,
 }
 
 /// <summary>Something the UI shows while a job runs. Reported through <see cref="IProgress{T}"/>.</summary>

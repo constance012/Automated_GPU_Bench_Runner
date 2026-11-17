@@ -514,6 +514,7 @@ gpuz*.xml
 config/config.local.json
 **/config.local.json
 **/form-history.json
+**/inventory-cards.json
 
 # TeraBox / Playwright session data: cookies, tokens, browser profiles
 .playwright-profile/
@@ -527,6 +528,10 @@ storageState*.json
 .env
 .env.*
 secrets.json
+
+# Google service account keys for the inventory sheet (they live in %LocalAppData%\GpuBenchRunner)
+*service-account*.json
+*service_account*.json
 
 # Claude Code local settings
 .claude/settings.local.json

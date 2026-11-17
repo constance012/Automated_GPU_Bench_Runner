@@ -5,7 +5,8 @@ namespace GpuBenchRunner.App;
 
 /// <summary>
 /// One step in the form: checkbox, executable path with Browse, output folder with Browse and Open, the target subfolder
-/// preview and the step's state. Steps not built yet (OCCT, Heaven before M2) are shown disabled.
+/// preview, the step's state, and its checkbox in the inventory sheet (Passed, read-only). Steps not built yet are
+/// shown disabled.
 /// </summary>
 internal sealed class StepRow
 {
@@ -46,6 +47,8 @@ internal sealed class StepRow
             Width = 110,
             Text = implemented ? string.Empty : notReadyNote ?? string.Empty,
         };
+        // Read-only: it shows the sheet, and changes only when a job's results are written there.
+        Passed = new CheckBox { AutoCheck = false, AutoSize = true, Anchor = AnchorStyles.None, Enabled = false, Margin = new Padding(3, 6, 3, 3) };
     }
 
     public StepConfig Config { get; }
@@ -68,6 +71,9 @@ internal sealed class StepRow
     public Label Target { get; }
 
     public Label State { get; }
+
+    /// <summary>The step's checkbox in the inventory sheet (POST?, Stress Test?, ...) for the loaded card. Read-only.</summary>
+    public CheckBox Passed { get; }
 
     public bool IsChecked => Implemented && Check.Checked;
 
@@ -105,11 +111,19 @@ internal sealed class StepRow
             StepState.Passed => ("Passed", Color.ForestGreen),
             StepState.Failed => ("Failed", Color.Firebrick),
             StepState.Skipped => ("Skipped", Color.DarkGoldenrod),
+            StepState.FailedCheck => ("Saved, failed", Color.Firebrick),
             _ => (string.Empty, SystemColors.ControlText),
         };
     }
 
-    /// <summary>Adds the row's controls to an 8-column table at <paramref name="rowIndex"/>.</summary>
+    /// <summary>Shows the sheet's checkbox for the loaded card; null (no card loaded) shows it empty and greyed out.</summary>
+    public void SetPassed(bool? ticked)
+    {
+        Passed.Checked = ticked == true;
+        Passed.Enabled = ticked is not null;
+    }
+
+    /// <summary>Adds the row's controls to a 9-column table at <paramref name="rowIndex"/>.</summary>
     public void AddTo(TableLayoutPanel table, int rowIndex)
     {
         table.Controls.Add(Check, 0, rowIndex);
@@ -120,5 +134,6 @@ internal sealed class StepRow
         table.Controls.Add(OpenFolder, 5, rowIndex);
         table.Controls.Add(Target, 6, rowIndex);
         table.Controls.Add(State, 7, rowIndex);
+        table.Controls.Add(Passed, 8, rowIndex);
     }
 }

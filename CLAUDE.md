@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (in progress, `v1.0.0`).
 
 ## Git workflow
 
@@ -73,7 +73,9 @@ approve, and a non-elevated Claude session cannot type into or click the elevate
 still work. The test host is not DPI aware, so live tests run their body on a thread made PerMonitorV2
 (`DpiAwareness.UsePerMonitorV2OnThisThread`). For a live test, ask the user to fill the form and press Start. Never
 put test settings in the user's `%LocalAppData%\GpuBenchRunner` (their real tool paths and history live there): set `GPUBENCHRUNNER_DATA_DIR` to a
-scratch folder holding a test `config.local.json` before launching the runner for a test.
+scratch folder holding a test `config.local.json` before launching the runner for a test. The variable does not survive
+the UAC prompt when a non-elevated shell starts the exe (the elevated process gets a fresh environment): check the
+console's `Config:` line, and have the user start it from an elevated shell with the variable set when it matters.
 
 `Directory.Build.props` sets `TreatWarningsAsErrors`, nullable and implicit usings for every project, so any new
 warning breaks the build.
@@ -83,7 +85,8 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`, `HeavenStep`). `InputSender` (Capture/)
+  (`Occt/`), the inventory sheet (`Inventory/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  `HeavenStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
@@ -100,6 +103,23 @@ warning breaks the build.
   warning, never a job failure. The row's Open button (greyed out with no path or while a job runs, so TeraBox never
   covers a benchmark) starts the client, or launches it again when it runs: TeraBox stays single-instance and shows
   its existing window, even from the tray (`TeraBoxClient.OpenAsync`).
+- **Inventory sheet** (Core `Inventory/`, M4): `GoogleServiceAccount` signs in from the JSON key (RS256 JWT → token,
+  cached; key in `%LocalAppData%\GpuBenchRunner\google-service-account.json` or `inventory.serviceAccountKeyPath`,
+  never in the repo), `GoogleSheetsApi` (`ISheetsApi`) calls Sheets REST v4 directly (no Google SDK; values read
+  `UNFORMATTED_VALUE` so checkboxes are TRUE/FALSE, written `RAW`), `InventorySheet` finds columns by header name
+  (`inventory.columns`, row `headerRow` of `sheetName`) and cards by Card ID (first match + count), `InventoryResults.From(JobResult)`
+  holds the write rules (null on Cancel; passed ticks, failed unticks, not run is left; Cleaned? always; Stable? and
+  Overall Condition only when gpuz, occt and heaven were all in the job), and `InventoryService` re-finds the row by
+  Card ID at write time and tries transient errors 3 times. The form keeps unwritten results for its Write results
+  button and asks before discarding them (Load, Start, close). The spreadsheet ID is only in `config.local.json`.
+  Card ID suggestions: every read of the tab raises `InventoryService.CardsRead` with `InventorySheet.ListCards()`
+  (`CardSummary`: ID, model, condition; blank IDs skipped, duplicates once), which the form shows and saves to
+  `inventory-cards.json` (`CardListCache`, keyed by spreadsheet ID and tab). `CardSuggestions.Match` finds the text
+  anywhere in the ID, ignoring case, starts-with first, 12 at most. The App's `SuggestionList<T>` is an owner-drawn
+  ListBox laid over the form (WinForms autocomplete only matches prefixes); picking only fills the box, Load or a
+  second Enter loads. Brand, Model, Variant and Suffix use the same list over their `form-history.json` values (most
+  recent first; their own autocomplete is off, the drop-down button still lists them all). Refreshed at startup, on a new sheet link, after every job (unless the write just read the
+  sheet) and by the Refresh button.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -109,8 +129,11 @@ Every benchmark implements `IBenchmarkStep`: `Launch → WaitReady → Start →
 and then `KillTrackedProcesses()`. Steps start their tool with `StepProcess.Start` (tracked as the main process)
 and set `StepContext.MainWindow`; long waits go through `WaitWatchingAsync`, which calls `ThrowIfCrashed()` every
 second (process exited, window gone, WerFault for the PID, or window hung past `windowTimeoutSeconds`). A
-`StepCrashedException` or any error fails the job; `JobRunner.Abort(reason)` (Cancel, watchdog) aborts it; either way
-the remaining steps are skipped and nothing is moved. `StepContext.OutputPath` is the staging path and `FinalPath`
+`StepCrashedException` or any error fails the job; `JobRunner.Abort(reason)` (watchdog) aborts it and
+`JobRunner.Cancel(reason)` (Cancel button, closing the app) cancels it (`JobOutcome.Cancelled`, nothing written to the
+sheet); either way the remaining steps are skipped and nothing is moved. `JobResult.Steps` gives each planned step's
+`StepResult` (Passed / Failed / NotRun); a step that finishes but calls `StepContext.FailCheck` (OCCT VRAM errors) keeps
+its screenshot, shows "Saved, failed" (`StepState.FailedCheck`) and counts as Failed. `StepContext.OutputPath` is the staging path and `FinalPath`
 the synced one, both computed from the config and card, so steps never build file names themselves. Every tracked
 process is also put in a kill-on-close job object (`ChildProcessGuard`) so the tools die if the runner crashes.
 
@@ -175,7 +198,9 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   overhangs the screen edges by ~10 px). OCCT's minimum is ~900x705 at 100%: if START would be off screen (175% on
   1080p) the step fails at once. `OcctLayout` positions are `Spot`s measured at 100% scale and anchored to a window edge, corner or centre
   (`Resolve` × `GetDpiForWindow`/96), so they hold at any window size and display scale (checked at 1525x900 100% and
-  1920x1020 150%; at 150% OCCT's minimum height makes the window 1057 px, cut off below the screen). Clicks:
+  1920x1020 150%; at 150% OCCT's minimum height makes the window 1057 px, cut off below the screen). When a newer
+  OCCT is out, it opens a centred "Update available !" dialog at launch (red (206,37,46) header, grey (48,48,53)
+  body): before every click and every pixel check (`Capture`) the step looks for it and clicks Cancel, never Update. Clicks:
   Stability Test → VRAM → START; the free version's pop-up START turns
   from dim (44,83,38) to bright green (79,182,58) after ~10 s and is clicked. After duration + 15 s it opens
   Monitoring, expands the status panel when it is not expanded (expanded = the wide red (206,37,46) Go Back button at
@@ -208,7 +233,8 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 
 ## Releases
 
-One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3), following the user-level
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4), plus a patch release for a
+fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
 (`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/config.example.json`; the
@@ -217,7 +243,7 @@ zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, TeraBox
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, TeraBox
 cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
 small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.

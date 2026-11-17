@@ -24,7 +24,7 @@ public enum Anchor
     /// <summary>The status panel and the right end of the hardware bar.</summary>
     TopRight,
 
-    /// <summary>The "Enjoying OCCT?" pop-up.</summary>
+    /// <summary>The "Enjoying OCCT?" pop-up and the update dialog.</summary>
     Center,
 
     /// <summary>Horizontally centred, measured from the top (the title bar).</summary>
@@ -62,6 +62,9 @@ public static class OcctLayout
     public static readonly Spot ExpandPanel = new(Anchor.RightContentMiddle, 214, 0);
     public static readonly Spot HardwareBar = new(Anchor.TopRight, 325, 90);
 
+    /// <summary>The update dialog's Cancel button (never its Update button, 100 units to the right).</summary>
+    public static readonly Spot UpdateCancel = new(Anchor.Center, -55, 55);
+
     /// <summary>A spot on the title bar with no tooltip, to park the mouse before capturing.</summary>
     public static readonly Spot ParkMouse = new(Anchor.TopCenter, 0, 17);
 
@@ -80,6 +83,23 @@ public static class OcctLayout
         new(Anchor.BottomRight, 480, 45), new(Anchor.BottomRight, 400, 45),
         new(Anchor.BottomRight, 480, 35), new(Anchor.BottomRight, 400, 35),
     ];
+
+    /// <summary>
+    /// The "Update available !" dialog OCCT shows at launch when a newer version is out, centred in the window: 501x186
+    /// units, a red header (centre -93..-43), a grey body, and red Cancel (-95..-15) and Update buttons (centre +39..+72).
+    /// Header points clear of its icon, title and close cross; body points clear of its text and buttons.
+    /// </summary>
+    private static readonly Spot[] UpdateHeaderSamples =
+    [
+        new(Anchor.Center, -200, -88), new(Anchor.Center, 0, -88), new(Anchor.Center, 150, -88), new(Anchor.Center, 150, -55),
+    ];
+
+    private static readonly Spot[] UpdateBodySamples =
+    [
+        new(Anchor.Center, -220, -30), new(Anchor.Center, 220, -30), new(Anchor.Center, -220, 60), new(Anchor.Center, 220, 60),
+    ];
+
+    private static readonly Spot[] UpdateCancelSamples = [new(Anchor.Center, -90, 54), new(Anchor.Center, -20, 54)];
 
     /// <summary>The 5th log line's icon: 517..491 from the right edge, 482..506 from the top.</summary>
     private static readonly (int FromRightLeft, int Top, int FromRightRight, int Bottom) FinishedIcon = (517, 482, 491, 506);
@@ -144,6 +164,15 @@ public static class OcctLayout
             return OcctPopup.StartEnabled;
         return Near(c, DimGreen, 15) ? OcctPopup.Countdown : OcctPopup.None;
     }
+
+    /// <summary>
+    /// True when OCCT's "Update available !" dialog is open: its red header, grey body and red Cancel button, centred
+    /// in the window. Pass the window's size when it is taller than the capture.
+    /// </summary>
+    public static bool IsUpdateDialogShown(Bitmap frame, double scale, Size? window = null) =>
+        UpdateHeaderSamples.All(spot => Near(Sample(frame, spot, scale, window), ButtonRed, 25)) &&
+        UpdateBodySamples.All(spot => Near(Sample(frame, spot, scale, window), Bar, 10)) &&
+        UpdateCancelSamples.All(spot => Near(Sample(frame, spot, scale, window), ButtonRed, 25));
 
     /// <summary>
     /// True when the Monitoring page's status panel is expanded, recognised by its wide red Go Back button. Pass the

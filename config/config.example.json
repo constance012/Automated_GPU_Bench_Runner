@@ -81,5 +81,30 @@
   "stagingFolder": "",
   "teraBox": {
     "clientExePath": "C:\\GpuBench\\Tools\\TeraBox\\TeraBox.exe"
+  },
+  // The Google inventory sheet: load a card by its Card ID, write each step's result back after a job. Its link or ID
+  // is set on the form (saved to config.local.json); empty = cards are typed and nothing is written. The service
+  // account's JSON key: empty = %LocalAppData%\GpuBenchRunner\google-service-account.json. Share the sheet with the
+  // account's email as an editor.
+  "inventory": {
+    "spreadsheetId": "",
+    "sheetName": "MAIN LIST",
+    "headerRow": 2,
+    "serviceAccountKeyPath": "",
+    // Columns are found by these names in the header row, so they may move.
+    "columns": {
+      "cardId": "Card ID",
+      "manufacturer": "Manufacturer",
+      "model": "Model",
+      "variant": "Variant",
+      "condition": "Overall Condition",
+      "cooler": "Cooler Condition",
+      "post": "POST?",
+      "stressTest": "Stress Test?",
+      "vramTest": "VRAM Test?",
+      "benchmark": "Benchmark?",
+      "cleaned": "Cleaned?",
+      "stable": "Stable?"
+    }
   }
 }

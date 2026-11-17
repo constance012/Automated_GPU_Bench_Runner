@@ -18,6 +18,44 @@ public class ConfigExampleTests
     }
 
     [Fact]
+    public void Example_inventory_matches_the_sheet_and_sets_no_spreadsheet()
+    {
+        // The sheet's ID is this PC's setting (config.local.json); the example only holds the layout.
+        var inventory = LoadExample().Inventory;
+
+        Assert.Equal("", inventory.SpreadsheetId);
+        Assert.Equal("", inventory.ServiceAccountKeyPath);
+        Assert.Equal(("MAIN LIST", 2), (inventory.SheetName, inventory.HeaderRow));
+        Assert.Equal(
+            ["Card ID", "Manufacturer", "Model", "Variant", "Overall Condition", "Cooler Condition", "POST?", "Stress Test?", "VRAM Test?", "Benchmark?", "Cleaned?", "Stable?"],
+            inventory.Columns.All().Select(c => c.Name));
+        Assert.Equal(["POST?", "Stress Test?", "VRAM Test?", "Benchmark?"],
+            LoadExample().Steps.Select(s => inventory.Columns.ForStep(s.Id)));
+    }
+
+    [Fact]
+    public void A_local_spreadsheet_ID_is_laid_over_the_example()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "GpuBenchRunnerTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            ConfigLoader.SetLocalValue(dir, ["inventory", "spreadsheetId"], "sheet-123");
+
+            var (config, _) = ConfigLoader.Load(Path.Combine(AppContext.BaseDirectory, "config"), dir);
+
+            Assert.Equal("sheet-123", config.Inventory.SpreadsheetId);
+            Assert.Equal("MAIN LIST", config.Inventory.SheetName);
+            Assert.Equal("Cooler Condition", config.Inventory.Columns.Cooler);
+            Assert.Equal(Path.Combine(AppPaths.UserDataDir, "google-service-account.json"), config.Inventory.ResolveKeyPath());
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Example_config_has_the_four_steps_in_order()
     {
         var ids = LoadExample().Steps.Select(s => s.Id).ToArray();

@@ -77,6 +77,73 @@ public sealed class JobRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Each_step_reports_passed_failed_or_not_run()
+    {
+        var a = new FakeStep("a");
+        var b = new FakeStep("b") { ThrowIn = "WaitDone", Exception = new StepCrashedException("crashed") };
+        var c = new FakeStep("c");
+
+        var result = await Run(a, b, c);
+
+        Assert.Equal(StepResult.Passed, result.Steps["a"]);
+        Assert.Equal(StepResult.Failed, result.Steps["b"]);
+        Assert.Equal(StepResult.NotRun, result.Steps["c"]);
+        Assert.Equal(["a", "b", "c"], result.Steps.Keys);
+    }
+
+    [Fact]
+    public async Task A_failed_check_keeps_the_screenshot_but_fails_the_step_for_the_card()
+    {
+        var a = new FakeStep("a") { FailCheck = "OCCT reported VRAM errors." };
+        var b = new FakeStep("b");
+
+        var result = await Run(a, b);
+
+        Assert.Equal(JobOutcome.Passed, result.Outcome);
+        Assert.Equal(2, result.SavedFiles.Count);
+        Assert.Equal(StepResult.Failed, result.Steps["a"]);
+        Assert.Equal(StepResult.Passed, result.Steps["b"]);
+        Assert.Contains(_events.OfType<StepStateEvent>(), e => e is { StepId: "a", State: StepState.FailedCheck });
+    }
+
+    [Fact]
+    public async Task A_watchdog_abort_fails_the_running_step()
+    {
+        var a = new FakeStep("a");
+        var b = new FakeStep("b") { BlockInWaitDone = true };
+        var c = new FakeStep("c");
+        var runner = CreateRunner(a, b, c);
+
+        var run = runner.RunAsync();
+        await b.WaitingDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        runner.Abort("GPU at 96 °C is above the 95 °C limit.");
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(JobOutcome.Aborted, result.Outcome);
+        Assert.Equal(StepResult.Passed, result.Steps["a"]);
+        Assert.Equal(StepResult.Failed, result.Steps["b"]);
+        Assert.Equal(StepResult.NotRun, result.Steps["c"]);
+    }
+
+    [Fact]
+    public async Task Cancel_by_the_operator_ends_the_job_as_cancelled()
+    {
+        var a = new FakeStep("a") { BlockInWaitDone = true };
+        var runner = CreateRunner(a);
+
+        var run = runner.RunAsync();
+        await a.WaitingDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        runner.Cancel("Cancelled by the operator.");
+        runner.Abort("GPU at 96 °C is above the 95 °C limit."); // a later abort doesn't turn it into an abort
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(JobOutcome.Cancelled, result.Outcome);
+        Assert.Contains("Cancelled by the operator", result.Message);
+        Assert.True(a.Closed);
+        Assert.False(Directory.Exists(Synced));
+    }
+
+    [Fact]
     public async Task Staging_is_cleared_when_a_job_starts()
     {
         Directory.CreateDirectory(Staging);
@@ -185,6 +252,9 @@ public sealed class JobRunnerTests : IDisposable
 
         public bool BlockInWaitDone { get; init; }
 
+        /// <summary>Reported from WaitDone, as OCCT does when it finds VRAM errors.</summary>
+        public string? FailCheck { get; init; }
+
         public TaskCompletionSource WaitingDone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool Launched { get; private set; }
@@ -204,6 +274,8 @@ public sealed class JobRunnerTests : IDisposable
         public async Task WaitDoneAsync(StepContext context, CancellationToken cancellationToken)
         {
             await Maybe("WaitDone");
+            if (FailCheck is not null)
+                context.FailCheck(FailCheck);
             if (BlockInWaitDone)
             {
                 WaitingDone.TrySetResult();

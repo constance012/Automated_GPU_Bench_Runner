@@ -18,6 +18,7 @@ client's folder backup uploads them.
 | 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
+| 6 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
 
 ## Status
 
@@ -26,7 +27,8 @@ client's folder backup uploads them.
 | M0 | Solution layout, config, filename templating + tests, window finder, DPI-aware capture, interfaces | done |
 | M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | done (`v0.1.0`) |
 | M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, scaled displays, release `v0.2.0` | done (`v0.2.0`) |
-| M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | in progress |
+| M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | done (`v0.3.0`, fix `v0.3.1`) |
+| M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | in progress |
 
 ## Layout
 
@@ -46,6 +48,7 @@ src/
     Occt/                        OCCT.config.json writer, window layout and pixel checks
     Monitoring/                  TemperatureWatchdog
     Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep
+    Inventory/                   Google Sheets (service account sign-in, REST calls), card lookup, job results
   GpuBenchRunner.Upload/         TeraBoxClient (checks and starts the desktop client), IUploader (unused)
 tests/
   GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
@@ -78,6 +81,12 @@ PowerShell:
 $env:GPUBENCHRUNNER_LIVE_OCCT = 'I:\Tools\OCCT\OCCT.exe'; dotnet test --filter LiveOcct
 ```
 
+The inventory one only reads the sheet (it never writes), with the key from `%LocalAppData%\GpuBenchRunner`:
+
+```powershell
+$env:GPUBENCHRUNNER_LIVE_SHEET = '<spreadsheet ID>'; $env:GPUBENCHRUNNER_LIVE_CARD = '<a Card ID>'; dotnet test --filter LiveInventory
+```
+
 ```bash
 dotnet run --project src/GpuBenchRunner.App
 ```
@@ -103,11 +112,50 @@ Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle`
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
 a dual-GPU card, it watches every non-integrated GPU and acts on the hottest), `stagingFolder` (empty =
-`%LocalAppData%\GpuBenchRunner\staging`) and `teraBox.clientExePath`. Exe paths and output folders picked in the
-form are saved to `config.local.json`; earlier card values are kept in `form-history.json` for autofill. Both live
+`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath` and `inventory` (below). Exe paths and output folders picked in the
+form are saved to `config.local.json` (each step row's **Open** opens the card's saved screenshot in the default image
+viewer, or its folder when it is not saved yet); earlier card values are kept in `form-history.json` and suggested as you type in Brand, Model, Variant and Suffix (any
+value containing the text, ignoring case). Both live
 in `%LocalAppData%\GpuBenchRunner` with the staging folder, so the runner folder can be replaced or deleted freely.
 Files left next to the exe by an older version are moved there on first launch. Set `GPUBENCHRUNNER_DATA_DIR` to use
 another settings folder, e.g. for a test run.
+
+### Inventory sheet
+
+The runner can read cards from the Google inventory spreadsheet and write each job's results back. It signs in as a
+Google service account, so there is no sign-in to renew:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project, enable the **Google Sheets API**,
+   create a service account, and add a JSON key to it (Keys → Add key → JSON).
+2. Save the key as `%LocalAppData%\GpuBenchRunner\google-service-account.json` on the bench PC (or set
+   `inventory.serviceAccountKeyPath`). Never put it in the repo or the runner folder.
+3. Share the sheet with the service account's email (`...@....iam.gserviceaccount.com`) as an **editor**.
+4. Paste the sheet's link into the form's **Inventory sheet** box; its status shows the account it signed in as.
+
+On the form, type a **Card ID** and press **Load** (or Enter). As you type, a drop-down suggests the Card IDs that
+contain the text anywhere (ignoring case; those starting with it first), each with its model and Overall Condition.
+Clicking one, or picking it with the arrow keys and Enter, only fills the box: Load or a second Enter loads it. The list
+is read from the sheet at startup, after each job, whenever the sheet is read anyway (Load, writing results, a new
+sheet link) and with **Refresh**, and saved to `inventory-cards.json` next to the form history, so suggestions work
+as soon as the form opens and when the sheet can't be reached. Brand comes from Manufacturer, then Model and Variant;
+Suffix stays as typed. A model with a `?` (not identified yet) is replaced by GPU-Z's, with a warning. The Overall
+Condition shows next to the ID, and a condition other than Unknown or Fully Functional logs a warning (the card was
+found defective before). A passive cooler unticks FurMark; ticking it again asks to confirm at Start. Each step row's
+**Passed** box shows the sheet's checkbox.
+
+When a job ends (passed, failed, crashed or aborted by the watchdog; a Cancel writes nothing), the card's row gets:
+
+| Column | Written |
+|--------|---------|
+| POST?, Stress Test?, VRAM Test?, Benchmark? | ticked when GPU-Z, FurMark, OCCT, Heaven passed, unticked when it failed (OCCT VRAM errors and a watchdog abort count as failures); a step that didn't run is left alone |
+| Cleaned? | always ticked |
+| Stable?, Overall Condition | only when the job included GPU-Z, OCCT and Heaven: all three passed → ticked and Fully Functional, otherwise unticked and Unstable |
+
+The row is found again by its Card ID when writing, so sorting the sheet in between is fine. If the sheet can't be
+reached, the runner tries 3 times, then keeps the results for the **Write results** button; loading another card,
+starting a job or closing the app first asks whether to discard them. Without a loaded card a job writes nothing.
+Columns are found by their header names (`inventory.columns`), in the tab `inventory.sheetName` with headers on row
+`inventory.headerRow`.
 
 ### Filename templates
 
@@ -140,7 +188,8 @@ display scale of 150% or less (125% and 150% fit; at 175% the step stops with a 
 
 ## Releases
 
-Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3). Download
+Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3, `v1.0.0` for M4);
+a fix the bench needs before the next milestone gets a patch release (`v0.3.1`). Download
 `GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
 runtime is bundled. To update, extract the new zip over the old folder or into a new one: your settings live in
 `%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).

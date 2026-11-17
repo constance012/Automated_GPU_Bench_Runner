@@ -12,11 +12,31 @@ public enum JobOutcome
     /// <summary>A step crashed or failed; nothing was moved.</summary>
     Failed,
 
-    /// <summary>Cancel or the temperature watchdog stopped the job; nothing was moved.</summary>
+    /// <summary>The temperature watchdog stopped the job; nothing was moved.</summary>
     Aborted,
+
+    /// <summary>The operator cancelled the job (Cancel, or closing the app); nothing was moved or written.</summary>
+    Cancelled,
 }
 
-public sealed record JobResult(JobOutcome Outcome, string Message, IReadOnlyList<string> SavedFiles);
+/// <summary>What one planned step did, for the inventory sheet.</summary>
+public enum StepResult
+{
+    /// <summary>Not reached (skipped after an earlier failure) or its output path could not be prepared.</summary>
+    NotRun,
+
+    /// <summary>Finished and captured, with no failed check.</summary>
+    Passed,
+
+    /// <summary>Crashed, failed, was running when the job was aborted, or finished with a failed check (OCCT VRAM errors).</summary>
+    Failed,
+}
+
+public sealed record JobResult(JobOutcome Outcome, string Message, IReadOnlyList<string> SavedFiles)
+{
+    /// <summary>Each planned step's result by step id, in run order.</summary>
+    public IReadOnlyDictionary<string, StepResult> Steps { get; init; } = new Dictionary<string, StepResult>();
+}
 
 /// <summary>A step paired with its config, in run order.</summary>
 public sealed record PlannedStep(IBenchmarkStep Step, StepConfig Config);
@@ -36,7 +56,9 @@ public sealed class JobRunner
     private readonly IProgress<JobEvent>? _events;
     private readonly ICrashProbe? _probe;
     private readonly CancellationTokenSource _abort = new();
+    private readonly Dictionary<string, StepResult> _results = new(StringComparer.OrdinalIgnoreCase);
     private string? _abortReason;
+    private bool _cancelled;
 
     public JobRunner(
         IReadOnlyList<PlannedStep> steps,
@@ -55,10 +77,26 @@ public sealed class JobRunner
         _probe = probe;
     }
 
-    /// <summary>Stops the running job (Cancel button, temperature watchdog). Safe to call from any thread.</summary>
-    public void Abort(string reason)
+    /// <summary>
+    /// Stops the running job because something went wrong (the temperature watchdog): the running step counts as
+    /// failed. Safe to call from any thread.
+    /// </summary>
+    public void Abort(string reason) => Stop(reason, cancelled: false);
+
+    /// <summary>
+    /// Stops the running job at the operator's request (Cancel, closing the app): the job ends
+    /// <see cref="JobOutcome.Cancelled"/> and its results are not written anywhere. Safe to call from any thread.
+    /// </summary>
+    public void Cancel(string reason) => Stop(reason, cancelled: true);
+
+    private void Stop(string reason, bool cancelled)
     {
-        _abortReason ??= reason;
+        if (_abortReason is null)
+        {
+            _abortReason = reason;
+            _cancelled = cancelled;
+        }
+
         try
         {
             _abort.Cancel();
@@ -79,6 +117,8 @@ public sealed class JobRunner
 
         var contexts = new List<StepContext>();
         JobResult? failure = null;
+        foreach (var planned in _steps)
+            _results[planned.Config.Id] = StepResult.NotRun;
 
         for (var i = 0; i < _steps.Count; i++)
         {
@@ -98,6 +138,7 @@ public sealed class JobRunner
             }
             catch (Exception ex) when (ex is ArgumentException or FileNameTemplateException)
             {
+                // A config problem, not the card's: the step never ran, so its result stays NotRun.
                 failure = Fail(config, "preparing the output path", ex);
                 continue;
             }
@@ -106,13 +147,10 @@ public sealed class JobRunner
             failure = await RunStepAsync(step, context, token).ConfigureAwait(false);
         }
 
+        var result = failure ?? MoveToFinal(contexts);
         if (failure is not null)
-        {
             Log(ConsoleLevel.Error, "job", $"{failure.Message} Nothing was moved to the synced folder.");
-            return failure;
-        }
-
-        return MoveToFinal(contexts);
+        return result with { Steps = _steps.ToDictionary(s => s.Config.Id, s => _results[s.Config.Id], StringComparer.OrdinalIgnoreCase) };
     }
 
     private async Task<JobResult?> RunStepAsync(IBenchmarkStep step, StepContext context, CancellationToken token)
@@ -135,18 +173,38 @@ public sealed class JobRunner
             var saved = await step.CaptureAsync(context, token).ConfigureAwait(false);
 
             context.Success($"Captured to staging: {saved}");
-            SetState(config.Id, StepState.Passed);
+            if (context.FailedCheck is { } check)
+            {
+                // The screenshot proves the failure, so it is kept; the step still counts as failed for the card.
+                _results[config.Id] = StepResult.Failed;
+                SetState(config.Id, StepState.FailedCheck);
+                Log(ConsoleLevel.Warning, config.Id, $"Counted as failed for the card: {check}");
+            }
+            else
+            {
+                _results[config.Id] = StepResult.Passed;
+                SetState(config.Id, StepState.Passed);
+            }
+
             return null;
         }
         catch (OperationCanceledException) when (_abort.IsCancellationRequested || token.IsCancellationRequested)
         {
+            _results[config.Id] = StepResult.Failed;
             SetState(config.Id, StepState.Failed);
             var reason = _abortReason ?? "Cancelled.";
+            if (_cancelled)
+            {
+                Log(ConsoleLevel.Error, config.Id, $"Cancelled while {phase}: {reason}");
+                return new JobResult(JobOutcome.Cancelled, $"Job cancelled: {reason}", []);
+            }
+
             Log(ConsoleLevel.Error, config.Id, $"Aborted while {phase}: {reason}");
             return new JobResult(JobOutcome.Aborted, $"Job aborted: {reason}", []);
         }
         catch (Exception ex)
         {
+            _results[config.Id] = StepResult.Failed;
             return Fail(config, phase, ex);
         }
         finally
