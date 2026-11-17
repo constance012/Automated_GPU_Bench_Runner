@@ -43,6 +43,37 @@ public class GpuZDumpTests
         Assert.False(new GpuZCard("Intel Arc A770", "Intel", "8086", "GDDR6", 16384, "3:0:0").IsIntegrated);
     }
 
+    // Values as GPU-Z shows them: iGPUs have the system's DDR memory and no bus interface.
+    [Theory]
+    [InlineData("Intel(R) Graphics", "DDR5", 0, "N/A", true)] // Core Ultra 9 285K
+    [InlineData("Intel(R) HD Graphics 4000", "DDR3", 0, "N/A", true)] // 3rd gen Core
+    [InlineData("Intel UHD Graphics 770", "System Shared", 0, "", true)]
+    [InlineData("NVIDIA GeForce GT 730", "DDR3", 2048, "PCIe x8 2.0 @ x8 2.0", false)]
+    [InlineData("NVIDIA GeForce GT 1030", "DDR4", 2048, "PCIe x4 3.0 @ x4 3.0", false)]
+    [InlineData("NVIDIA GeForce 8400 GS", "DDR2", 512, "PCI-E 1.0 x16 @ x16 1.0", false)]
+    [InlineData("NVIDIA GeForce FX 5200", "DDR", 128, "AGP 8x", false)]
+    [InlineData("NVIDIA GeForce GTX 750", "GDDR5", 1024, "", false)]
+    public void A_GPU_is_integrated_only_with_system_memory_and_no_expansion_bus(
+        string name, string memoryType, int memoryMb, string busInterface, bool integrated)
+    {
+        var card = new GpuZCard(name, "", "", memoryType, memoryMb, "", busInterface);
+
+        Assert.Equal(integrated, card.IsIntegrated);
+    }
+
+    [Fact]
+    public void A_DDR3_card_is_picked_over_the_iGPU()
+    {
+        var cards = new[]
+        {
+            new GpuZCard("Intel(R) HD Graphics 530", "Intel", "8086", "DDR4", 0, "0:2:0", "N/A"),
+            new GpuZCard("NVIDIA GeForce GT 730", "NVIDIA", "10DE", "DDR3", 2048, "1:0:0", "PCIe x8 2.0 @ x8 2.0"),
+        };
+
+        Assert.Equal("NVIDIA GeForce GT 730", GpuZDump.PickDiscrete(cards)!.Name);
+        Assert.Equal(["Intel(R) HD Graphics 530"], cards.Where(c => c.IsIntegrated).Select(c => c.Name));
+    }
+
     [Theory]
     [InlineData("NVIDIA GeForce GTX 1080 Ti", "GTX 1080 Ti")]
     [InlineData("NVIDIA GeForce GTX 750", "GTX 750")]

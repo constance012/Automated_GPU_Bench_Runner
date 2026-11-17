@@ -228,8 +228,10 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 - Staging: steps capture into a staging folder outside the synced master folder (`stagingFolder`, default
   `%LocalAppData%\GpuBenchRunner\staging`). The runner moves the PNGs to their final paths only after every checked
   step finishes; a crash, watchdog abort or Cancel moves nothing. The next job clears staging.
-- GPU-Z dump: `<gpuz_dump><card>` with `cardname`, `vendor`, `memtype`, `memsize`; a card is integrated when its
-  `memtype` has no GDDR/HBM. FurMark's render window title starts at "0 FPS"; the timer starts at a frame rate > 0.
+- GPU-Z dump: `<gpuz_dump><card>` with `cardname`, `vendor`, `memtype`, `memsize`, `businterface`; a card is integrated
+  only when its `memtype` has no GDDR/HBM and its `businterface` names no PCIe/PCI/AGP bus (iGPUs show the system's
+  DDR and "N/A"; a DDR3 GT 730 or DDR4 GT 1030 is on PCIe, so discrete). GPU-Z hides the iGPU while a discrete
+  card drives the display. FurMark's render window title starts at "0 FPS"; the timer starts at a frame rate > 0.
 
 ## Releases
 
