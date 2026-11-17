@@ -78,12 +78,20 @@ public sealed record GpuZCard(
     public PcieLink? PcieLink => PcieLink.Parse(BusInterface);
 
     /// <summary>
-    /// Integrated GPUs share system memory (DDR, "System Shared"); discrete cards have their own GDDR or HBM.
-    /// This also keeps Intel Arc cards (GDDR6) discrete.
+    /// Integrated GPUs share system memory and sit on no expansion bus: GPU-Z shows their memory as the system's
+    /// (DDR3, DDR5, "System Shared") and their bus interface as "N/A". A card with GDDR or HBM is discrete (Intel Arc
+    /// too), and so is one on a PCIe, PCI or AGP bus whatever its memory: low-end cards such as a GT 730 or GT 1030
+    /// have plain DDR3 or DDR4.
     /// </summary>
     public bool IsIntegrated =>
         !(MemoryType.Contains("GDDR", StringComparison.OrdinalIgnoreCase) ||
-          MemoryType.Contains("HBM", StringComparison.OrdinalIgnoreCase));
+          MemoryType.Contains("HBM", StringComparison.OrdinalIgnoreCase) ||
+          IsOnExpansionBus(BusInterface));
+
+    /// <summary>"PCIe x16 3.0 @ x8 3.0", "PCI-E 2.0 x16 @ x16 2.0", "PCI", "AGP 8x"; not "N/A" or blank.</summary>
+    private static bool IsOnExpansionBus(string busInterface) =>
+        busInterface.Contains("PCI", StringComparison.OrdinalIgnoreCase) ||
+        busInterface.Contains("AGP", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>"11 GB" for 11264 MB, "512 MB" below 1 GB.</summary>
     public string MemorySizeText => MemorySizeMb >= 1024
