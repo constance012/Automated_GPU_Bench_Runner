@@ -82,6 +82,13 @@
   "teraBox": {
     "clientExePath": "C:\\GpuBench\\Tools\\TeraBox\\TeraBox.exe"
   },
+  // After every GPU-Z detection, MSI Afterburner's GPU graphs get each GPU's model and memory type as group names and
+  // move to the top of its OSD; Afterburner is restarted when that changes anything. Empty exePath = the running
+  // Afterburner's, else C:\Program Files (x86)\MSI Afterburner. Both are set on the form's MSI Afterburner row.
+  "afterburner": {
+    "enabled": true,
+    "exePath": ""
+  },
   // The Google inventory sheet: load a card by its Card ID, write each step's result back after a job. Its link or ID
   // is set on the form (saved to config.local.json); empty = cards are typed and nothing is written. The service
   // account's JSON key: empty = %LocalAppData%\GpuBenchRunner\google-service-account.json. Share the sheet with the

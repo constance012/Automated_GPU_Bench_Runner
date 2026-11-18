@@ -12,6 +12,8 @@ public sealed class AppConfig
 
     public TeraBoxConfig TeraBox { get; set; } = new();
 
+    public AfterburnerConfig Afterburner { get; set; } = new();
+
     public InventoryConfig Inventory { get; set; } = new();
 
     /// <summary>
@@ -100,6 +102,19 @@ public sealed class WatchdogConfig
     public int MaxTemperatureC { get; set; } = 95;
 
     public int PollSeconds { get; set; } = 2;
+}
+
+/// <summary>
+/// MSI Afterburner's on-screen display, captured in Heaven's screenshot: after every GPU-Z detection its GPU graphs
+/// get each GPU's model and memory type as group names and move to the top (<c>Core.Afterburner</c>).
+/// </summary>
+public sealed class AfterburnerConfig
+{
+    /// <summary>Label Afterburner's GPU graphs with the GPUs GPU-Z found; the form's checkbox.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>MSIAfterburner.exe; empty = the running Afterburner's, else the default install folder's.</summary>
+    public string ExePath { get; set; } = string.Empty;
 }
 
 /// <summary>
