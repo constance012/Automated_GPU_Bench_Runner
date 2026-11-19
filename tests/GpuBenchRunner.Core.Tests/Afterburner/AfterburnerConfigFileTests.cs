@@ -103,14 +103,69 @@ public class AfterburnerConfigFileTests
         Assert.Equal("DDR3", AfterburnerConfigFile.Parse(plan.NewText!).GroupOf("Memory clock"));
     }
 
-    [Theory]
-    [InlineData("single_gpu.cfg", 2, "GPU-Z found 2 GPUs, but Afterburner lists none of its graphs (such as \"GPU1 temperature\"; its ticked graphs are for 1 GPU)")]
-    [InlineData("dual_gpu.cfg", 1, "GPU-Z found 1 GPU, but Afterburner lists none of its graphs (such as \"GPU temperature\"; its ticked graphs are for 2 GPUs)")]
-    public void Afterburner_listing_none_of_the_GPUs_graphs_changes_nothing(string fixture, int gpus, string problem)
+    [Fact]
+    public void A_list_still_named_for_one_GPU_gets_the_dual_GPU_graphs_added()
     {
-        var plan = Plan(fixture, Enumerable.Repeat(Gtx690, gpus).ToArray());
+        // Afterburner only rewrites Sources= when Apply is pressed: after a swap to a GTX 690 it still lists "GPU temperature".
+        var plan = Plan("single_gpu.cfg", Gtx690, Gtx690);
+        var after = plan.NewText!;
+        var file = AfterburnerConfigFile.Parse(after);
+        var labels = AfterburnerLabels.For([Gtx690, Gtx690]).Select(l => l.Source).ToList();
 
-        Assert.StartsWith(problem, plan.Problem);
+        Assert.Null(plan.Problem);
+        Assert.Equal(labels, plan.Added);
+        Assert.Equal(labels, file.Sources.Take(14));
+        Assert.Contains("Sources=+GPU1 temperature,+GPU1 usage,", after);
+        Assert.Equal(["GPU temperature", "GPU usage", "Memory usage", "Core clock", "Power", "GPU voltage", "Memory clock"],
+            file.Sources.Skip(14).Take(7)); // the single-GPU names stay below, as they were
+        Assert.Equal("GTX 690 1", file.GroupOf("GPU1 temperature")); // an earlier dual card's section, reused
+        Assert.Equal("GTX 690 2", file.GroupOf("GPU2 temperature")); // copied from [Source GPU temperature]
+        Assert.Equal("GDDR5 2", file.GroupOf("GPU2 memory clock"));
+        Assert.Equal(["GPU1 voltage", "GPU2 voltage"], plan.Missing); // "GPU voltage" has no section to copy
+        Assert.Equal(1, after.Split("\r\n").Count(l => l == "[Source GPU1 temperature]"));
+        Assert.EndsWith("\r\n", after);
+
+        var again = file.Plan(AfterburnerLabels.For([Gtx690, Gtx690]), 2);
+        Assert.True(again.UpToDate);
+    }
+
+    [Fact]
+    public void A_copied_section_keeps_the_graphs_OSD_settings()
+    {
+        var text = Fixture("single_gpu.cfg").Replace("[Source GPU usage]\r\nShowInOSD=1", "[Source GPU usage]\r\nShowInOSD=0");
+
+        var after = AfterburnerConfigFile.Parse(text).Plan(AfterburnerLabels.For([Gtx690, Gtx690]), 2).NewText!;
+        var section = after[after.IndexOf("[Source GPU2 usage]", StringComparison.Ordinal)..].Split("\r\n").Skip(1).TakeWhile(l => !l.StartsWith('[')).ToList();
+
+        Assert.Contains("ShowInOSD=0", section);
+        Assert.Contains("Group=GTX 690 2", section);
+        Assert.DoesNotContain(section, l => l.StartsWith("Group=") && l != "Group=GTX 690 2");
+    }
+
+    [Fact]
+    public void A_list_still_named_for_two_GPUs_gets_the_single_GPU_graphs_added()
+    {
+        var plan = Plan("dual_gpu.cfg", Gtx1080Ti);
+        var file = AfterburnerConfigFile.Parse(plan.NewText!);
+
+        Assert.Null(plan.Problem);
+        Assert.Equal(["GPU temperature", "GPU usage", "Core clock", "Power", "GPU voltage", "Memory usage", "Memory clock"], file.Sources.Take(7));
+        Assert.Equal("GTX 1080 Ti", file.GroupOf("GPU temperature")); // the old GTX 760 section, relabelled
+        Assert.Equal("GTX 1080 Ti", file.GroupOf("Core clock"));      // copied from [Source GPU1 core clock]
+        Assert.Equal("GDDR5X", file.GroupOf("Memory clock"));
+        Assert.Equal("GTX 690 1", file.GroupOf("GPU1 core clock"));   // the dual card's sections stay
+        Assert.Empty(plan.Missing);
+    }
+
+    [Fact]
+    public void A_list_with_no_GPU_graphs_under_any_name_changes_nothing()
+    {
+        var text = Fixture("single_gpu.cfg").Replace(
+            "Sources=+GPU temperature,+GPU usage,+Memory usage,+Core clock,+Power,+GPU voltage,+Memory clock,", "Sources=");
+
+        var plan = AfterburnerConfigFile.Parse(text).Plan(AfterburnerLabels.For([Gtx690, Gtx690]), 2);
+
+        Assert.StartsWith("GPU-Z found 2 GPUs, but Afterburner lists none of its graphs (such as \"GPU1 temperature\"; its ticked graphs are for no GPU)", plan.Problem);
         Assert.Null(plan.NewText);
         Assert.False(plan.UpToDate);
     }

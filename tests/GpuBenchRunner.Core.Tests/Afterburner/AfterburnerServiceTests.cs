@@ -103,8 +103,9 @@ public sealed class AfterburnerServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_different_GPU_count_neither_closes_nor_writes()
+    public async Task A_list_without_the_GPUs_graphs_neither_closes_nor_writes()
     {
+        File.WriteAllText(_cfg, "[Settings]\r\nSources=+CPU temperature,+Framerate\r\n", AfterburnerConfigFile.FileEncoding);
         var process = new FakeAfterburner { IsRunning = true };
 
         var result = await Service(process).LabelAsync([new("GTX 690", "GDDR5"), new("GTX 690", "GDDR5")]);
@@ -112,6 +113,18 @@ public sealed class AfterburnerServiceTests : IDisposable
         Assert.Equal(AfterburnerOutcome.Mismatch, result.Outcome);
         Assert.True(result.IsProblem);
         Assert.Empty(process.Calls);
+    }
+
+    [Fact]
+    public async Task A_list_named_for_another_GPU_count_is_relabelled_and_reports_the_added_graphs()
+    {
+        var process = new FakeAfterburner { IsRunning = true };
+
+        var result = await Service(process).LabelAsync([new("GTX 690", "GDDR5"), new("GTX 690", "GDDR5")]);
+
+        Assert.Equal(AfterburnerOutcome.Labelled, result.Outcome);
+        Assert.Equal(14, result.Added!.Count);
+        Assert.Equal("GTX 690 2", AfterburnerConfigFile.Load(_cfg).GroupOf("GPU2 power"));
     }
 
     [Fact]
