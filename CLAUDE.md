@@ -130,8 +130,11 @@ warning breaks the build.
   those graphs, all ticked (`+`), to the top of `[Settings] Sources=`; only graphs `Sources=` lists are touched (sections of
   removed GPUs stay). The names follow GPU-Z's GPU count; Afterburner's list may also hold an earlier card's graphs
   (after a swap), which stay below ours, `+`/`-` kept. Our unticked graphs (`-`: Afterburner unticks some after a swap even
-  when the new card has the sensor) are ticked and reported, a
-  listed graph without a section is reported, and only a list with none of our graphs changes nothing. Afterburner only reads the file at start (a live edit reaches its properties dialog, not the OSD; no API
+  when the new card has the sensor) are ticked and reported. Afterburner only rewrites `Sources=` on Apply in its
+  properties, so after a swap to another GPU count it still lists the old names (`GPU temperature` for `GPU1 temperature`):
+  ours are then added (`AfterburnerLabels.GraphOf` matches the same graph across counts) with a copy of the old graph's
+  section when they have none, and reported; a
+  listed graph without a section is reported, and only a list with none of our graphs under any name changes nothing. Afterburner only reads the file at start (a live edit reaches its properties dialog, not the OSD; no API
   applies it), so `AfterburnerService` closes it (`AfterburnerProcess`: WM_CLOSE to its hidden MFC main window titled
   "MSI Afterburner", never a kill, which could leave a software fan curve's last speed), re-reads and edits the file,
   copies the old one to `MSIAfterburner.cfg.bak` in the data folder, and starts it directly (elevated, it needs admin).
