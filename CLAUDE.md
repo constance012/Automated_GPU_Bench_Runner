@@ -128,8 +128,9 @@ warning breaks the build.
   memory line. `AfterburnerGpu.FromGpuZ` takes GPU-Z's discrete GPUs in PCI bus order as GPU1, GPU2.
   `AfterburnerConfigFile` (Latin-1, CRLF kept, every other line untouched) sets `Group=` in `[Source <name>]` and moves
   those graphs, `+`/`-` kept, to the top of `[Settings] Sources=`; only graphs `Sources=` lists are touched (sections of
-  removed GPUs stay), a listed graph without a section is reported, and a GPU count different from GPU-Z's changes
-  nothing. Afterburner only reads the file at start (a live edit reaches its properties dialog, not the OSD; no API
+  removed GPUs stay). The names follow GPU-Z's GPU count; Afterburner's list may also hold an earlier card's graphs
+  (after a swap), which stay below ours. An unticked graph (`-`, no sensor on the card) is labelled and reported, a
+  listed graph without a section is reported, and only a list with none of our graphs changes nothing. Afterburner only reads the file at start (a live edit reaches its properties dialog, not the OSD; no API
   applies it), so `AfterburnerService` closes it (`AfterburnerProcess`: WM_CLOSE to its hidden MFC main window titled
   "MSI Afterburner", never a kill, which could leave a software fan curve's last speed), re-reads and edits the file,
   copies the old one to `MSIAfterburner.cfg.bak` in the data folder, and starts it directly (elevated, it needs admin).
