@@ -150,6 +150,10 @@ internal sealed partial class MainForm
             _console.Write(ConsoleLevel.Info, "afterburner",
                 $"Not labelled (Afterburner doesn't list them or has never shown them in its OSD): {string.Join(", ", skipped)}.");
 
+        if (result.Unticked is { Count: > 0 } unticked)
+            _console.Write(ConsoleLevel.Info, "afterburner",
+                $"Labelled but unticked in Afterburner's graph list, so not in the OSD (no sensor on this card, or turned off): {string.Join(", ", unticked)}.");
+
         if (result.ExePath is { } exe && _config.Afterburner.ExePath.Length == 0 && _afterburnerPath.Text.Trim().Length == 0)
             _afterburnerPath.Text = _afterburnerShownPath = exe;
 

@@ -11,7 +11,7 @@ public enum AfterburnerOutcome
     /// <summary>No Afterburner at the set path, running, or in the default folder.</summary>
     NotFound,
 
-    /// <summary>Afterburner lists a different number of GPUs than GPU-Z found; nothing was changed.</summary>
+    /// <summary>Afterburner lists none of the graphs of the GPUs GPU-Z found; nothing was changed.</summary>
     Mismatch,
 
     /// <summary>Afterburner didn't exit when asked; nothing was changed.</summary>
@@ -25,7 +25,8 @@ public sealed record AfterburnerResult(
     AfterburnerOutcome Outcome,
     string Message,
     string? ExePath = null,
-    IReadOnlyList<string>? Skipped = null)
+    IReadOnlyList<string>? Skipped = null,
+    IReadOnlyList<string>? Unticked = null)
 {
     public bool IsProblem => Outcome is AfterburnerOutcome.NotFound or AfterburnerOutcome.Mismatch
         or AfterburnerOutcome.NotClosed or AfterburnerOutcome.Failed;
@@ -99,7 +100,7 @@ public sealed class AfterburnerService(
             if (!wasRunning)
                 StartQuietly(exePath, progress);
             return new AfterburnerResult(AfterburnerOutcome.UpToDate, $"Afterburner's graphs already show {Describe(gpus)}.",
-                exePath, plan.Missing);
+                exePath, plan.Missing, plan.Unticked);
         }
 
         if (wasRunning)
@@ -125,7 +126,7 @@ public sealed class AfterburnerService(
             }
 
             return new AfterburnerResult(AfterburnerOutcome.Labelled, $"Afterburner's graphs now show {Describe(gpus)}.",
-                exePath, plan.Missing);
+                exePath, plan.Missing, plan.Unticked);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

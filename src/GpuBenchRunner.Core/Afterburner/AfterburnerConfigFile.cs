@@ -8,8 +8,12 @@ public sealed record AfterburnerPlan(
     IReadOnlyList<GraphLabel> Changed,
     IReadOnlyList<string> Missing,
     int AfterburnerGpuCount,
-    string? Problem)
+    string? Problem,
+    IReadOnlyList<string>? Unticked = null)
 {
+    /// <summary>Our graphs that are unticked in Afterburner's list (no sensor on this card, or turned off): not in the OSD.</summary>
+    public IReadOnlyList<string> Unticked { get; init; } = Unticked ?? [];
+
     /// <summary>True when the file already has these group names and order: nothing to write, no restart.</summary>
     public bool UpToDate => Problem is null && NewText is null;
 }
@@ -62,23 +66,29 @@ public sealed class AfterburnerConfigFile
 
     /// <summary>
     /// The file with <paramref name="labels"/> applied: their group names set, and those graphs moved, in this order,
-    /// to the top of <c>Sources=</c> (keeping each one's <c>+</c>/<c>-</c>). A graph Afterburner doesn't list (a GT 730
-    /// has no power reading) or has no section for (never shown in the OSD) is skipped and reported.
+    /// to the top of <c>Sources=</c> (keeping each one's <c>+</c>/<c>-</c>). The labels are named for GPU-Z's
+    /// <paramref name="gpuCount"/>; Afterburner's own list may hold more (unticked graphs of a card that was in the PC
+    /// before), which stay below ours. A graph Afterburner doesn't list (a GT 730 has no power reading) or has no
+    /// section for (never shown in the OSD) is skipped and reported; an unticked one is labelled and reported. Only when
+    /// Afterburner lists none of them (it hasn't seen these GPUs yet) is nothing changed.
     /// </summary>
     public AfterburnerPlan Plan(IReadOnlyList<GraphLabel> labels, int gpuCount)
     {
         var entries = SourceEntries();
-        var afterburnerGpus = AfterburnerLabels.GpuCount(entries.Select(e => e[1..]));
+        var afterburnerGpus = AfterburnerLabels.GpuCount(entries.Where(e => e[0] == '+').Select(e => e[1..]));
         if (SourcesLine() is null)
             return new AfterburnerPlan(null, [], [], 0, $"the file has no Sources= line in [{SettingsSection}]");
-        if (afterburnerGpus != gpuCount)
-            return new AfterburnerPlan(null, [], [], afterburnerGpus,
-                $"Afterburner lists {Gpus(afterburnerGpus)} and GPU-Z found {Gpus(gpuCount)}");
 
         var copy = new AfterburnerConfigFile([.. _lines], _newLine, _endsWithNewLine);
         var listed = entries.GroupBy(e => e[1..], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        if (!labels.Any(l => listed.ContainsKey(l.Source)))
+            return new AfterburnerPlan(null, [], [], afterburnerGpus,
+                $"GPU-Z found {Gpus(gpuCount)}, but Afterburner lists none of its graphs (such as \"{labels[0].Source}\"; " +
+                $"its ticked graphs are for {Gpus(afterburnerGpus)}). Open Afterburner's properties once so it lists them");
+
         var changed = new List<GraphLabel>();
         var missing = new List<string>();
+        var unticked = new List<string>();
         var top = new List<string>();
         foreach (var label in labels)
         {
@@ -89,6 +99,8 @@ public sealed class AfterburnerConfigFile
             }
 
             top.Add(entry);
+            if (entry[0] == '-')
+                unticked.Add(label.Source);
             var line = copy.GroupLine(label.Source);
             if (line is null)
             {
@@ -109,9 +121,9 @@ public sealed class AfterburnerConfigFile
             copy._lines[copy.SourcesLine()!.Value] = SourcesKey + string.Join(',', reordered);
 
         var newText = changed.Count > 0 || orderChanged ? copy.ToText() : null;
-        return new AfterburnerPlan(newText, changed, missing, afterburnerGpus, null);
+        return new AfterburnerPlan(newText, changed, missing, afterburnerGpus, null, unticked);
 
-        static string Gpus(int n) => n == 1 ? "1 GPU" : $"{n} GPUs";
+        static string Gpus(int n) => n switch { 0 => "no GPU", 1 => "1 GPU", _ => $"{n} GPUs" };
     }
 
     public string ToText() =>
