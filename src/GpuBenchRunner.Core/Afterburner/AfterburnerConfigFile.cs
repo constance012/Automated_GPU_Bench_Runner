@@ -9,10 +9,10 @@ public sealed record AfterburnerPlan(
     IReadOnlyList<string> Missing,
     int AfterburnerGpuCount,
     string? Problem,
-    IReadOnlyList<string>? Unticked = null)
+    IReadOnlyList<string>? Ticked = null)
 {
-    /// <summary>Our graphs that are unticked in Afterburner's list (no sensor on this card, or turned off): not in the OSD.</summary>
-    public IReadOnlyList<string> Unticked { get; init; } = Unticked ?? [];
+    /// <summary>Our graphs that were unticked in Afterburner's list (turned off, or unticked by Afterburner after a card swap) and are ticked now.</summary>
+    public IReadOnlyList<string> Ticked { get; init; } = Ticked ?? [];
 
     /// <summary>True when the file already has these group names and order: nothing to write, no restart.</summary>
     public bool UpToDate => Problem is null && NewText is null;
@@ -66,10 +66,11 @@ public sealed class AfterburnerConfigFile
 
     /// <summary>
     /// The file with <paramref name="labels"/> applied: their group names set, and those graphs moved, in this order,
-    /// to the top of <c>Sources=</c> (keeping each one's <c>+</c>/<c>-</c>). The labels are named for GPU-Z's
+    /// to the top of <c>Sources=</c>, all ticked (<c>+</c>). The labels are named for GPU-Z's
     /// <paramref name="gpuCount"/>; Afterburner's own list may hold more (unticked graphs of a card that was in the PC
     /// before), which stay below ours. A graph Afterburner doesn't list (a GT 730 has no power reading) or has no
-    /// section for (never shown in the OSD) is skipped and reported; an unticked one is labelled and reported. Only when
+    /// section for (never shown in the OSD) is skipped and reported; an unticked one is labelled, ticked and reported
+    /// (Afterburner unticks graphs after a swap even when the new card has the sensor). Only when
     /// Afterburner lists none of them (it hasn't seen these GPUs yet) is nothing changed.
     /// </summary>
     public AfterburnerPlan Plan(IReadOnlyList<GraphLabel> labels, int gpuCount)
@@ -88,7 +89,7 @@ public sealed class AfterburnerConfigFile
 
         var changed = new List<GraphLabel>();
         var missing = new List<string>();
-        var unticked = new List<string>();
+        var ticked = new List<string>();
         var top = new List<string>();
         foreach (var label in labels)
         {
@@ -98,9 +99,9 @@ public sealed class AfterburnerConfigFile
                 continue;
             }
 
-            top.Add(entry);
+            top.Add("+" + label.Source);
             if (entry[0] == '-')
-                unticked.Add(label.Source);
+                ticked.Add(label.Source);
             var line = copy.GroupLine(label.Source);
             if (line is null)
             {
@@ -115,13 +116,14 @@ public sealed class AfterburnerConfigFile
             }
         }
 
-        var reordered = top.Concat(entries.Where(e => !top.Contains(e))).ToList();
+        var ours = labels.Select(l => l.Source).ToHashSet(StringComparer.Ordinal);
+        var reordered = top.Concat(entries.Where(e => !ours.Contains(e[1..]))).ToList();
         var orderChanged = !reordered.SequenceEqual(entries);
         if (orderChanged)
             copy._lines[copy.SourcesLine()!.Value] = SourcesKey + string.Join(',', reordered);
 
         var newText = changed.Count > 0 || orderChanged ? copy.ToText() : null;
-        return new AfterburnerPlan(newText, changed, missing, afterburnerGpus, null, unticked);
+        return new AfterburnerPlan(newText, changed, missing, afterburnerGpus, null, ticked);
 
         static string Gpus(int n) => n switch { 0 => "no GPU", 1 => "1 GPU", _ => $"{n} GPUs" };
     }

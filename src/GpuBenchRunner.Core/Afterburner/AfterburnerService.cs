@@ -26,7 +26,7 @@ public sealed record AfterburnerResult(
     string Message,
     string? ExePath = null,
     IReadOnlyList<string>? Skipped = null,
-    IReadOnlyList<string>? Unticked = null)
+    IReadOnlyList<string>? Ticked = null)
 {
     public bool IsProblem => Outcome is AfterburnerOutcome.NotFound or AfterburnerOutcome.Mismatch
         or AfterburnerOutcome.NotClosed or AfterburnerOutcome.Failed;
@@ -100,7 +100,7 @@ public sealed class AfterburnerService(
             if (!wasRunning)
                 StartQuietly(exePath, progress);
             return new AfterburnerResult(AfterburnerOutcome.UpToDate, $"Afterburner's graphs already show {Describe(gpus)}.",
-                exePath, plan.Missing, plan.Unticked);
+                exePath, plan.Missing, plan.Ticked);
         }
 
         if (wasRunning)
@@ -126,7 +126,7 @@ public sealed class AfterburnerService(
             }
 
             return new AfterburnerResult(AfterburnerOutcome.Labelled, $"Afterburner's graphs now show {Describe(gpus)}.",
-                exePath, plan.Missing, plan.Unticked);
+                exePath, plan.Missing, plan.Ticked);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
