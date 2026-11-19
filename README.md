@@ -140,8 +140,11 @@ it), edits the file, saves a copy of the old one to `%LocalAppData%\GpuBenchRunn
 it again. When the graphs already match, Afterburner is not touched. The row's path is found by itself from the
 running Afterburner or `C:\Program Files (x86)\MSI Afterburner`; set it when Afterburner lives elsewhere. Afterburner unticks some graphs after a card swap (GPU
 voltage, say), even when the new card has the sensor: the runner ticks the card's graphs again and the console names
-them; a graph stays empty when the card really has no sensor for it. A missing Afterburner, one that won't exit, or one that
-lists none of the detected GPUs' graphs yet is a console warning, never a job failure.
+them; a graph stays empty when the card really has no sensor for it. Afterburner also keeps its graph list named for
+the old GPU count until Apply is pressed in its properties ("GPU temperature" after a swap to a dual-GPU card, which
+wants "GPU1 temperature" and "GPU2 temperature"): the runner adds the new names itself, with the same OSD settings as
+the old graph, and the console names them. A missing Afterburner, one that won't exit, or one that lists none of the
+detected GPUs' graphs under any name is a console warning, never a job failure.
 
 ### Inventory sheet
 
