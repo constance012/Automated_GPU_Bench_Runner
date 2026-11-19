@@ -88,6 +88,30 @@ public static class AfterburnerLabels
     public static string SourceName(string graph, int? number) =>
         number is { } n ? $"GPU{n} {graph}" : SingleGpuNames[graph];
 
+    /// <summary>
+    /// Which of our graphs a name is, whatever the GPU count it is named for: "GPU2 core clock" and "Core clock" are
+    /// both "core clock". Null for any other graph.
+    /// </summary>
+    public static string? GraphOf(string source)
+    {
+        foreach (var (graph, single) in SingleGpuNames)
+        {
+            if (source == single)
+                return graph;
+        }
+
+        if (source.Length > 3 && source.StartsWith("GPU", StringComparison.Ordinal) && char.IsAsciiDigit(source[3]))
+        {
+            var end = 3;
+            while (end < source.Length && char.IsAsciiDigit(source[end]))
+                end++;
+            if (end < source.Length && source[end] == ' ' && SingleGpuNames.ContainsKey(source[(end + 1)..]))
+                return source[(end + 1)..];
+        }
+
+        return null;
+    }
+
     /// <summary>GPU-Z's memory type without the maker: "GDDR5X (Micron)" → "GDDR5X".</summary>
     public static string MemoryTypeName(string memoryType)
     {

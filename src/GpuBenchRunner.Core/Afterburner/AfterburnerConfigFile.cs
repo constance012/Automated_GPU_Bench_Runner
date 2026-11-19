@@ -9,8 +9,15 @@ public sealed record AfterburnerPlan(
     IReadOnlyList<string> Missing,
     int AfterburnerGpuCount,
     string? Problem,
-    IReadOnlyList<string>? Ticked = null)
+    IReadOnlyList<string>? Ticked = null,
+    IReadOnlyList<string>? Added = null)
 {
+    /// <summary>
+    /// Our graphs Afterburner didn't list because its list was still named for another GPU count (a single card swapped
+    /// for a dual one: "GPU temperature" listed, "GPU1 temperature" wanted), added to it as Apply in its properties would.
+    /// </summary>
+    public IReadOnlyList<string> Added { get; init; } = Added ?? [];
+
     /// <summary>Our graphs that were unticked in Afterburner's list (turned off, or unticked by Afterburner after a card swap) and are ticked now.</summary>
     public IReadOnlyList<string> Ticked { get; init; } = Ticked ?? [];
 
@@ -67,11 +74,14 @@ public sealed class AfterburnerConfigFile
     /// <summary>
     /// The file with <paramref name="labels"/> applied: their group names set, and those graphs moved, in this order,
     /// to the top of <c>Sources=</c>, all ticked (<c>+</c>). The labels are named for GPU-Z's
-    /// <paramref name="gpuCount"/>; Afterburner's own list may hold more (unticked graphs of a card that was in the PC
-    /// before), which stay below ours. A graph Afterburner doesn't list (a GT 730 has no power reading) or has no
-    /// section for (never shown in the OSD) is skipped and reported; an unticked one is labelled, ticked and reported
-    /// (Afterburner unticks graphs after a swap even when the new card has the sensor). Only when
-    /// Afterburner lists none of them (it hasn't seen these GPUs yet) is nothing changed.
+    /// <paramref name="gpuCount"/>; Afterburner's own list may hold more (graphs of a card that was in the PC before),
+    /// which stay below ours, as they are. Afterburner only rewrites <c>Sources=</c> when Apply is pressed in its
+    /// properties, so after a swap to another GPU count it may still list the same graph under the old count's name
+    /// ("GPU temperature" for "GPU1 temperature"): then ours is added to the list, with a copy of that graph's section
+    /// when it has none. A graph listed under neither name (a GT 730 has no power reading) is skipped and reported, as
+    /// is one without a section (never shown in the OSD). An unticked one is ticked and reported (Afterburner unticks
+    /// graphs after a swap even when the new card has the sensor). Only when Afterburner lists none of these graphs
+    /// under any name is nothing changed.
     /// </summary>
     public AfterburnerPlan Plan(IReadOnlyList<GraphLabel> labels, int gpuCount)
     {
@@ -82,26 +92,35 @@ public sealed class AfterburnerConfigFile
 
         var copy = new AfterburnerConfigFile([.. _lines], _newLine, _endsWithNewLine);
         var listed = entries.GroupBy(e => e[1..], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        if (!labels.Any(l => listed.ContainsKey(l.Source)))
-            return new AfterburnerPlan(null, [], [], afterburnerGpus,
-                $"GPU-Z found {Gpus(gpuCount)}, but Afterburner lists none of its graphs (such as \"{labels[0].Source}\"; " +
-                $"its ticked graphs are for {Gpus(afterburnerGpus)}). Open Afterburner's properties once so it lists them");
-
         var changed = new List<GraphLabel>();
         var missing = new List<string>();
         var ticked = new List<string>();
+        var added = new List<string>();
         var top = new List<string>();
         foreach (var label in labels)
         {
-            if (!listed.TryGetValue(label.Source, out var entry))
+            if (listed.TryGetValue(label.Source, out var entry))
+            {
+                if (entry[0] == '-')
+                    ticked.Add(label.Source);
+            }
+            else if (OtherNames(label.Source) is { Count: > 0 } others)
+            {
+                added.Add(label.Source);
+                if (copy.GroupLine(label.Source) is null && copy.CopySection(others, label.Source) is false)
+                {
+                    missing.Add(label.Source);
+                    top.Add("+" + label.Source);
+                    continue;
+                }
+            }
+            else
             {
                 missing.Add(label.Source);
                 continue;
             }
 
             top.Add("+" + label.Source);
-            if (entry[0] == '-')
-                ticked.Add(label.Source);
             var line = copy.GroupLine(label.Source);
             if (line is null)
             {
@@ -116,16 +135,63 @@ public sealed class AfterburnerConfigFile
             }
         }
 
+        if (top.Count == 0)
+            return new AfterburnerPlan(null, [], [], afterburnerGpus,
+                $"GPU-Z found {Gpus(gpuCount)}, but Afterburner lists none of its graphs (such as \"{labels[0].Source}\"; " +
+                $"its ticked graphs are for {Gpus(afterburnerGpus)}). Open Afterburner's properties once so it lists them");
+
         var ours = labels.Select(l => l.Source).ToHashSet(StringComparer.Ordinal);
         var reordered = top.Concat(entries.Where(e => !ours.Contains(e[1..]))).ToList();
         var orderChanged = !reordered.SequenceEqual(entries);
         if (orderChanged)
             copy._lines[copy.SourcesLine()!.Value] = SourcesKey + string.Join(',', reordered);
 
-        var newText = changed.Count > 0 || orderChanged ? copy.ToText() : null;
-        return new AfterburnerPlan(newText, changed, missing, afterburnerGpus, null, ticked);
+        var newText = changed.Count > 0 || orderChanged || added.Count > 0 ? copy.ToText() : null;
+        return new AfterburnerPlan(newText, changed, missing, afterburnerGpus, null, ticked, added);
+
+        // The same graph under the names of other GPU counts that the list holds, in the list's order.
+        List<string> OtherNames(string source)
+        {
+            var graph = AfterburnerLabels.GraphOf(source);
+            return graph is null
+                ? []
+                : entries.Select(e => e[1..]).Where(e => e != source && AfterburnerLabels.GraphOf(e) == graph).ToList();
+        }
 
         static string Gpus(int n) => n switch { 0 => "no GPU", 1 => "1 GPU", _ => $"{n} GPUs" };
+    }
+
+    /// <summary>
+    /// Adds <c>[Source <paramref name="name"/>]</c> at the end of the file as a copy of the first of
+    /// <paramref name="from"/> that has a section (its OSD, limits and colour settings); false when none has one.
+    /// </summary>
+    private bool CopySection(IEnumerable<string> from, string name)
+    {
+        foreach (var source in from)
+        {
+            if (SectionBody("Source " + source) is not { } body)
+                continue;
+            _lines.Add("[Source " + name + "]");
+            _lines.AddRange(body);
+            if (!body.Any(l => l.StartsWith(GroupKey, StringComparison.Ordinal)))
+                _lines.Add(GroupKey);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The lines of a section, without its header, up to the next section; null when there is none.</summary>
+    private List<string>? SectionBody(string section)
+    {
+        var header = "[" + section + "]";
+        var start = _lines.FindIndex(l => l.Trim() == header);
+        if (start < 0)
+            return null;
+        var end = _lines.FindIndex(start + 1, l => l.StartsWith('['));
+        return _lines.GetRange(start + 1, (end < 0 ? _lines.Count : end) - start - 1)
+            .Where(l => l.Trim().Length > 0)
+            .ToList();
     }
 
     public string ToText() =>

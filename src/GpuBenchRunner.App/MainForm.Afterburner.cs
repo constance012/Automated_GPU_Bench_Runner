@@ -150,6 +150,10 @@ internal sealed partial class MainForm
             _console.Write(ConsoleLevel.Info, "afterburner",
                 $"Not labelled (Afterburner doesn't list them or has never shown them in its OSD): {string.Join(", ", skipped)}.");
 
+        if (result.Added is { Count: > 0 } added)
+            _console.Write(ConsoleLevel.Info, "afterburner",
+                $"Added to Afterburner's graph list, which was still named for another GPU count: {string.Join(", ", added)}.");
+
         if (result.Ticked is { Count: > 0 } ticked)
             _console.Write(ConsoleLevel.Info, "afterburner",
                 $"Ticked in Afterburner's graph list (they were unticked): {string.Join(", ", ticked)}. A graph stays empty if this card has no sensor for it.");
