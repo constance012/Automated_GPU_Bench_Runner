@@ -138,8 +138,9 @@ Everything else in Afterburner is left as it is. Afterburner only reads its sett
 (`Profiles\MSIAfterburner.cfg`) when it starts, so when something would change the runner asks it to exit (never kills
 it), edits the file, saves a copy of the old one to `%LocalAppData%\GpuBenchRunner\MSIAfterburner.cfg.bak` and starts
 it again. When the graphs already match, Afterburner is not touched. The row's path is found by itself from the
-running Afterburner or `C:\Program Files (x86)\MSI Afterburner`; set it when Afterburner lives elsewhere. Graphs that are unticked in Afterburner's list (an older card without a voltage sensor, say) are
-labelled but stay out of the OSD, and the console names them. A missing Afterburner, one that won't exit, or one that
+running Afterburner or `C:\Program Files (x86)\MSI Afterburner`; set it when Afterburner lives elsewhere. Afterburner unticks some graphs after a card swap (GPU
+voltage, say), even when the new card has the sensor: the runner ticks the card's graphs again and the console names
+them; a graph stays empty when the card really has no sensor for it. A missing Afterburner, one that won't exit, or one that
 lists none of the detected GPUs' graphs yet is a console warning, never a job failure.
 
 ### Inventory sheet
