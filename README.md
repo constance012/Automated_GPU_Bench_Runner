@@ -138,9 +138,9 @@ Everything else in Afterburner is left as it is. Afterburner only reads its sett
 (`Profiles\MSIAfterburner.cfg`) when it starts, so when something would change the runner asks it to exit (never kills
 it), edits the file, saves a copy of the old one to `%LocalAppData%\GpuBenchRunner\MSIAfterburner.cfg.bak` and starts
 it again. When the graphs already match, Afterburner is not touched. The row's path is found by itself from the
-running Afterburner or `C:\Program Files (x86)\MSI Afterburner`; set it when Afterburner lives elsewhere. A missing
-Afterburner, one that won't exit, or one listing a different number of GPUs than GPU-Z is a console warning, never a
-job failure.
+running Afterburner or `C:\Program Files (x86)\MSI Afterburner`; set it when Afterburner lives elsewhere. Graphs that are unticked in Afterburner's list (an older card without a voltage sensor, say) are
+labelled but stay out of the OSD, and the console names them. A missing Afterburner, one that won't exit, or one that
+lists none of the detected GPUs' graphs yet is a console warning, never a job failure.
 
 ### Inventory sheet
 
