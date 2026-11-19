@@ -70,7 +70,7 @@ public class AfterburnerConfigFileTests
     }
 
     [Fact]
-    public void Two_GPUs_get_numbered_groups_GPU_lines_first_and_keep_their_plus_or_minus()
+    public void Two_GPUs_get_numbered_groups_GPU_lines_first_all_ticked()
     {
         var plan = Plan("dual_gpu.cfg", Gtx690, Gtx690);
         var after = plan.NewText!;
@@ -82,7 +82,8 @@ public class AfterburnerConfigFileTests
              "GPU1 memory usage", "GPU1 memory clock", "GPU2 memory usage", "GPU2 memory clock",
              "CPU temperature", "CPU usage", "RAM usage", "Framerate", "GPU1 power percent", "GPU2 power percent"],
             file.Sources);
-        Assert.Contains(",-GPU2 voltage,", after);
+        Assert.Contains(",+GPU2 voltage,", after);
+        Assert.DoesNotContain("GPU2 voltage,-", after);
         Assert.Equal("GDDR5 1", file.GroupOf("GPU1 memory clock"));
         Assert.Equal("GDDR5 2", file.GroupOf("GPU2 memory usage"));
         Assert.Equal("GTX 690 2", file.GroupOf("GPU2 power"));
@@ -115,12 +116,29 @@ public class AfterburnerConfigFileTests
     }
 
     [Fact]
-    public void An_unticked_graph_is_labelled_and_reported()
+    public void An_unticked_graph_is_labelled_ticked_and_reported()
     {
         var plan = Plan("dual_gpu.cfg", Gtx690, Gtx690);
+        var after = plan.NewText!;
 
-        Assert.Equal(["GPU2 voltage"], plan.Unticked);
-        Assert.Equal("GTX 690 2", AfterburnerConfigFile.Parse(plan.NewText!).GroupOf("GPU2 voltage"));
+        Assert.Equal(["GPU2 voltage"], plan.Ticked);
+        Assert.Equal("GTX 690 2", AfterburnerConfigFile.Parse(after).GroupOf("GPU2 voltage"));
+        Assert.Contains("+GPU2 voltage", after);
+        Assert.DoesNotContain("-GPU2 voltage", after);
+        Assert.Single(AfterburnerConfigFile.Parse(after).Sources, s => s == "GPU2 voltage");
+    }
+
+    [Fact]
+    public void Only_an_unticked_graph_is_still_a_change()
+    {
+        var labelled = Plan("single_gpu.cfg", Gtx1080Ti).NewText!.Replace("+GPU usage,", "-GPU usage,");
+
+        var plan = AfterburnerConfigFile.Parse(labelled).Plan(AfterburnerLabels.For([Gtx1080Ti]), 1);
+
+        Assert.False(plan.UpToDate);
+        Assert.Empty(plan.Changed);
+        Assert.Equal(["GPU usage"], plan.Ticked);
+        Assert.Contains("Sources=+GPU temperature,+GPU usage,", plan.NewText);
     }
 
     [Fact]
@@ -138,6 +156,7 @@ public class AfterburnerConfigFileTests
         Assert.Equal(1, plan.AfterburnerGpuCount); // only ticked graphs count
         Assert.Equal(["GPU temperature", "GPU usage", "Core clock", "Power", "GPU voltage", "Memory usage", "Memory clock"], file.Sources.Take(7));
         Assert.Equal(["GPU1 temperature", "GPU2 temperature", "GPU1 voltage", "GPU2 voltage"], file.Sources.TakeLast(4));
+        Assert.EndsWith(",-GPU1 temperature,-GPU2 temperature,-GPU1 voltage,-GPU2 voltage", plan.NewText!.Split("\r\n").Single(l => l.StartsWith("Sources=")));
         Assert.Equal("GTX 690 1", file.GroupOf("GPU1 temperature"));
     }
 
