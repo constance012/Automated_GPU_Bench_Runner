@@ -103,15 +103,53 @@ public class AfterburnerConfigFileTests
     }
 
     [Theory]
-    [InlineData("single_gpu.cfg", 2, "Afterburner lists 1 GPU and GPU-Z found 2 GPUs")]
-    [InlineData("dual_gpu.cfg", 1, "Afterburner lists 2 GPUs and GPU-Z found 1 GPU")]
-    public void A_different_GPU_count_changes_nothing(string fixture, int gpus, string problem)
+    [InlineData("single_gpu.cfg", 2, "GPU-Z found 2 GPUs, but Afterburner lists none of its graphs (such as \"GPU1 temperature\"; its ticked graphs are for 1 GPU)")]
+    [InlineData("dual_gpu.cfg", 1, "GPU-Z found 1 GPU, but Afterburner lists none of its graphs (such as \"GPU temperature\"; its ticked graphs are for 2 GPUs)")]
+    public void Afterburner_listing_none_of_the_GPUs_graphs_changes_nothing(string fixture, int gpus, string problem)
     {
         var plan = Plan(fixture, Enumerable.Repeat(Gtx690, gpus).ToArray());
 
-        Assert.Equal(problem, plan.Problem);
+        Assert.StartsWith(problem, plan.Problem);
         Assert.Null(plan.NewText);
         Assert.False(plan.UpToDate);
+    }
+
+    [Fact]
+    public void An_unticked_graph_is_labelled_and_reported()
+    {
+        var plan = Plan("dual_gpu.cfg", Gtx690, Gtx690);
+
+        Assert.Equal(["GPU2 voltage"], plan.Unticked);
+        Assert.Equal("GTX 690 2", AfterburnerConfigFile.Parse(plan.NewText!).GroupOf("GPU2 voltage"));
+    }
+
+    [Fact]
+    public void Graphs_of_a_card_that_was_in_the_PC_before_stay_below_ours()
+    {
+        // After a swap Afterburner may still list the earlier card's graphs, unticked; they no longer block the labels.
+        var text = Fixture("single_gpu.cfg").Replace(
+            "+FB usage,-Memory usage \\ process",
+            "+FB usage,-Memory usage \\ process,-GPU1 temperature,-GPU2 temperature,-GPU1 voltage,-GPU2 voltage");
+
+        var plan = AfterburnerConfigFile.Parse(text).Plan(AfterburnerLabels.For([Gtx1080Ti]), 1);
+        var file = AfterburnerConfigFile.Parse(plan.NewText!);
+
+        Assert.Null(plan.Problem);
+        Assert.Equal(1, plan.AfterburnerGpuCount); // only ticked graphs count
+        Assert.Equal(["GPU temperature", "GPU usage", "Core clock", "Power", "GPU voltage", "Memory usage", "Memory clock"], file.Sources.Take(7));
+        Assert.Equal(["GPU1 temperature", "GPU2 temperature", "GPU1 voltage", "GPU2 voltage"], file.Sources.TakeLast(4));
+        Assert.Equal("GTX 690 1", file.GroupOf("GPU1 temperature"));
+    }
+
+    [Fact]
+    public void Ticked_graphs_of_another_GPU_count_do_not_block_ours_either()
+    {
+        var text = Fixture("single_gpu.cfg").Replace("+FB usage,", "+FB usage,+GPU1 temperature,+GPU2 temperature,");
+
+        var plan = AfterburnerConfigFile.Parse(text).Plan(AfterburnerLabels.For([Gtx1080Ti]), 1);
+
+        Assert.Null(plan.Problem);
+        Assert.Equal("GDDR5X", AfterburnerConfigFile.Parse(plan.NewText!).GroupOf("Memory clock"));
     }
 
     [Fact]
