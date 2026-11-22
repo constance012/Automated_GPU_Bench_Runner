@@ -19,7 +19,7 @@ client's folder backup uploads them.
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
 | 6 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
-| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)) | `GTX 1080 Ti` / `GDDR5X` lines |
+| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray | `GTX 1080 Ti` / `GDDR5X` lines |
 
 ## Status
 
@@ -144,7 +144,9 @@ them; a graph stays empty when the card really has no sensor for it. Afterburner
 the old GPU count until Apply is pressed in its properties ("GPU temperature" after a swap to a dual-GPU card, which
 wants "GPU1 temperature" and "GPU2 temperature"): the runner adds the new names itself, with the same OSD settings as
 the old graph, and the console names them. A missing Afterburner, one that won't exit, or one that lists none of the
-detected GPUs' graphs under any name is a console warning, never a job failure.
+detected GPUs' graphs under any name is a console warning, never a job failure. The row's **Open** button starts
+Afterburner or brings its window up from the tray (it launches the exe again, which Afterburner answers by showing its
+existing window); it is greyed out while a job runs and while the graphs are being relabelled.
 
 ### Inventory sheet
 
