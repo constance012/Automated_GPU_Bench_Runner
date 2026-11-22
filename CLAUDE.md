@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (in progress, `v1.0.0`).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (in progress).
 
 ## Git workflow
 
@@ -85,7 +85,7 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), the inventory sheet (`Inventory/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
   `HeavenStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
@@ -120,6 +120,28 @@ warning breaks the build.
   second Enter loads. Brand, Model, Variant and Suffix use the same list over their `form-history.json` values (most
   recent first; their own autocomplete is off, the drop-down button still lists them all). Refreshed at startup, on a new sheet link, after every job (unless the write just read the
   sheet) and by the Refresh button.
+- **MSI Afterburner OSD** (Core `Afterburner/`, v1.1.0): after every GPU-Z detection, while the form's MSI Afterburner
+  row is ticked (`afterburner.enabled`, `afterburner.exePath`; `MainForm.Afterburner.cs`), `AfterburnerLabels.For` names
+  the graphs (one GPU: `GPU temperature`, `GPU usage`, `Core clock`, `Power`, `GPU voltage`, `Memory usage`,
+  `Memory clock`; several: `GPUn temperature` ... `GPUn memory clock`, checked on 4.6.6) with the model from GPU-Z
+  (`SuggestModel`) and the memory type without its maker, numbered with several GPUs, every GPU line before every
+  memory line. `AfterburnerGpu.FromGpuZ` takes GPU-Z's discrete GPUs in PCI bus order as GPU1, GPU2.
+  `AfterburnerConfigFile` (Latin-1, CRLF kept, every other line untouched) sets `Group=` in `[Source <name>]` and moves
+  those graphs, all ticked (`+`), to the top of `[Settings] Sources=`; only graphs `Sources=` lists are touched (sections of
+  removed GPUs stay). The names follow GPU-Z's GPU count; Afterburner's list may also hold an earlier card's graphs
+  (after a swap), which stay below ours, `+`/`-` kept. Our unticked graphs (`-`: Afterburner unticks some after a swap even
+  when the new card has the sensor) are ticked and reported. Afterburner only rewrites `Sources=` on Apply in its
+  properties, so after a swap to another GPU count it still lists the old names (`GPU temperature` for `GPU1 temperature`):
+  ours are then added (`AfterburnerLabels.GraphOf` matches the same graph across counts) with a copy of the old graph's
+  section when they have none, and reported; a
+  listed graph without a section is reported, and only a list with none of our graphs under any name changes nothing. Afterburner only reads the file at start (a live edit reaches its properties dialog, not the OSD; no API
+  applies it), so `AfterburnerService` closes it (`AfterburnerProcess`: WM_CLOSE to its hidden MFC main window titled
+  "MSI Afterburner", never a kill, which could leave a software fan curve's last speed), re-reads and edits the file,
+  copies the old one to `MSIAfterburner.cfg.bak` in the data folder, and starts it directly (elevated, it needs admin).
+  Nothing is closed or written when the graphs already match. Problems are console warnings, never job failures.
+  The row's Open button (`AfterburnerProcess.OpenAsync`, greyed out with no path, during a job or a relabel) launches
+  the exe again, which makes a running Afterburner show its window; one not running is started, and launched once
+  more if it stays hidden in the tray ("Start minimized").
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -235,7 +257,7 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 
 ## Releases
 
-One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4), plus a patch release for a
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels), plus a patch release for a
 fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip

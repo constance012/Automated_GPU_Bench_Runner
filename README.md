@@ -19,6 +19,7 @@ client's folder backup uploads them.
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
 | 6 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
+| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray | `GTX 1080 Ti` / `GDDR5X` lines |
 
 ## Status
 
@@ -28,7 +29,8 @@ client's folder backup uploads them.
 | M1 | GPU-Z and FurMark 2 steps, step runner, temperature watchdog (85 °C warning, 95 °C abort), console + countdown, crash abort, Cancel, staging, `publish.ps1` and release `v0.1.0` | done (`v0.1.0`) |
 | M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, scaled displays, release `v0.2.0` | done (`v0.2.0`) |
 | M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | done (`v0.3.0`, fix `v0.3.1`) |
-| M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | in progress |
+| M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | done (`v1.0.0`, fix `v1.0.1`) |
+| v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs | in progress |
 
 ## Layout
 
@@ -49,6 +51,7 @@ src/
     Monitoring/                  TemperatureWatchdog
     Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep
     Inventory/                   Google Sheets (service account sign-in, REST calls), card lookup, job results
+    Afterburner/                 MSIAfterburner.cfg graph labels and order, closing and restarting Afterburner
   GpuBenchRunner.Upload/         TeraBoxClient (checks and starts the desktop client), IUploader (unused)
 tests/
   GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
@@ -104,7 +107,7 @@ Build the release zip (runs the tests first):
 
 The app reads `config/config.example.json` next to the exe and lays `config.local.json` from
 `%LocalAppData%\GpuBenchRunner` over it when it exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
-FurMark's VSync and the TeraBox path into it. New defaults in a newer release's example therefore still apply.
+FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defaults in a newer release's example therefore still apply.
 You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
 matched by `id`.
 
@@ -112,13 +115,38 @@ Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle`
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
 a dual-GPU card, it watches every non-integrated GPU and acts on the hottest), `stagingFolder` (empty =
-`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath` and `inventory` (below). Exe paths and output folders picked in the
+`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath`, `afterburner` (`enabled`, `exePath`; below) and `inventory` (below). Exe paths and output folders picked in the
 form are saved to `config.local.json` (each step row's **Open** opens the card's saved screenshot in the default image
 viewer, or its folder when it is not saved yet); earlier card values are kept in `form-history.json` and suggested as you type in Brand, Model, Variant and Suffix (any
 value containing the text, ignoring case). Both live
 in `%LocalAppData%\GpuBenchRunner` with the staging folder, so the runner folder can be replaced or deleted freely.
 Files left next to the exe by an older version are moved there on first launch. Set `GPUBENCHRUNNER_DATA_DIR` to use
 another settings folder, e.g. for a test run.
+
+### MSI Afterburner overlay
+
+Heaven's screenshot includes MSI Afterburner's on-screen display. After every GPU-Z detection (startup, Detect, or
+GPU-Z's path chosen), the **MSI Afterburner** row's checkbox (on by default) names Afterburner's graphs after the card:
+
+- GPU temperature, usage, core clock, power and voltage get the GPU's model (`GTX 1080 Ti`); memory usage and memory
+  clock get its memory type (`GDDR5X`, the maker in brackets dropped).
+- They move to the top of Afterburner's list in that order, so their lines come first in the OSD, above CPU and RAM.
+- With several GPUs (SLI, or a dual-GPU card such as the GTX 690) each group gets the GPU's number (`GTX 690 1`,
+  `GTX 690 2`, `GDDR5 1`, `GDDR5 2`), every GPU line before every memory line.
+
+Everything else in Afterburner is left as it is. Afterburner only reads its settings file
+(`Profiles\MSIAfterburner.cfg`) when it starts, so when something would change the runner asks it to exit (never kills
+it), edits the file, saves a copy of the old one to `%LocalAppData%\GpuBenchRunner\MSIAfterburner.cfg.bak` and starts
+it again. When the graphs already match, Afterburner is not touched. The row's path is found by itself from the
+running Afterburner or `C:\Program Files (x86)\MSI Afterburner`; set it when Afterburner lives elsewhere. Afterburner unticks some graphs after a card swap (GPU
+voltage, say), even when the new card has the sensor: the runner ticks the card's graphs again and the console names
+them; a graph stays empty when the card really has no sensor for it. Afterburner also keeps its graph list named for
+the old GPU count until Apply is pressed in its properties ("GPU temperature" after a swap to a dual-GPU card, which
+wants "GPU1 temperature" and "GPU2 temperature"): the runner adds the new names itself, with the same OSD settings as
+the old graph, and the console names them. A missing Afterburner, one that won't exit, or one that lists none of the
+detected GPUs' graphs under any name is a console warning, never a job failure. The row's **Open** button starts
+Afterburner or brings its window up from the tray (it launches the exe again, which Afterburner answers by showing its
+existing window); it is greyed out while a job runs and while the graphs are being relabelled.
 
 ### Inventory sheet
 

@@ -1,4 +1,5 @@
 using GpuBenchRunner.App.Hardware;
+using GpuBenchRunner.Core.Afterburner;
 using GpuBenchRunner.Core.Capture;
 using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.GpuZ;
@@ -16,7 +17,7 @@ namespace GpuBenchRunner.App;
 /// The job form: card fields with autofill, one row per step (executable and output folder pickers), live GPU
 /// temperature, a read-only console, a countdown, and Start / Cancel.
 /// </summary>
-internal sealed class MainForm : Form
+internal sealed partial class MainForm : Form
 {
     private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven"];
 
@@ -263,6 +264,8 @@ internal sealed class MainForm : Form
         table.SetColumnSpan(teraBoxTail, 6);
         rowIndex++;
 
+        AddAfterburnerRow(table, rowIndex++);
+
         // The inventory sheet's link or ID; the service account key sits in %LocalAppData%\GpuBenchRunner.
         table.Controls.Add(new Label { Text = "Inventory sheet", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
         _sheetId.Text = InventoryConfig.ParseSpreadsheetId(_config.Inventory.SpreadsheetId);
@@ -410,6 +413,7 @@ internal sealed class MainForm : Form
         _teraBoxOpen.Click += async (_, _) => await OpenTeraBoxAsync();
         _toolTip.SetToolTip(_teraBoxOpen, "Start TeraBox, or bring its window to the front if it is running");
         UpdateTeraBoxOpen();
+        WireAfterburner();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
@@ -980,6 +984,9 @@ internal sealed class MainForm : Form
             _integratedGpuNames = cards.Where(c => c.IsIntegrated).Select(c => c.Name).ToArray();
             if (_temperatureSource is not null)
                 _temperatureSource.IntegratedGpuNames = _integratedGpuNames;
+
+            _afterburnerGpus = AfterburnerGpu.FromGpuZ(cards);
+            _ = LabelAfterburnerAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1533,9 +1540,10 @@ internal sealed class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
-        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _cardId, _sheetId })
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId })
             field.Enabled = !running;
         UpdateTeraBoxOpen();
+        UpdateAfterburnerOpen();
         UpdateInventoryControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
