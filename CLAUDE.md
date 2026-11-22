@@ -139,6 +139,9 @@ warning breaks the build.
   "MSI Afterburner", never a kill, which could leave a software fan curve's last speed), re-reads and edits the file,
   copies the old one to `MSIAfterburner.cfg.bak` in the data folder, and starts it directly (elevated, it needs admin).
   Nothing is closed or written when the graphs already match. Problems are console warnings, never job failures.
+  The row's Open button (`AfterburnerProcess.OpenAsync`, greyed out with no path, during a job or a relabel) launches
+  the exe again, which makes a running Afterburner show its window; one not running is started, and launched once
+  more if it stays hidden in the tray ("Start minimized").
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
