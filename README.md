@@ -30,7 +30,8 @@ client's folder backup uploads them.
 | M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, scaled displays, release `v0.2.0` | done (`v0.2.0`) |
 | M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | done (`v0.3.0`, fix `v0.3.1`) |
 | M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | done (`v1.0.0`, fix `v1.0.1`) |
-| v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs | in progress |
+| v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs, release `v1.1.0` | done (`v1.1.0`) |
+| v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room | in progress |
 
 ## Layout
 
