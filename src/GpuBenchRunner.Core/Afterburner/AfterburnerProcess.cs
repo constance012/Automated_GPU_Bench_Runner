@@ -112,6 +112,56 @@ public sealed class AfterburnerProcess : IAfterburnerProcess
             WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty,
         })?.Dispose();
 
+    /// <summary>
+    /// Brings up Afterburner's window. A running Afterburner is launched again, which makes it show its existing
+    /// window (it stays a single instance, even from the tray). One that isn't running is started; when it then
+    /// stays hidden in the tray ("Start minimized" in its settings), it is launched once more the same way.
+    /// </summary>
+    public async Task OpenAsync(string exePath, CancellationToken cancellationToken = default)
+    {
+        if (IsRunning)
+        {
+            Start(exePath);
+            return;
+        }
+
+        Start(exePath);
+        for (var i = 0; i < 30 && !HasMainWindow(); i++)
+            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(1500, cancellationToken).ConfigureAwait(false); // its skin window shows a moment after
+        if (HasMainWindow() && !HasVisibleWindow())
+            Start(exePath);
+    }
+
+    private static bool HasMainWindow() => ForEachProcess(id => MainWindows(id).Count > 0);
+
+    private static bool HasVisibleWindow() => ForEachProcess(id =>
+    {
+        var visible = false;
+        NativeMethods.EnumWindows((hWnd, _) =>
+        {
+            NativeMethods.GetWindowThreadProcessId(hWnd, out var pid);
+            if (pid == (uint)id && NativeMethods.IsWindowVisible(hWnd))
+                visible = true;
+            return !visible;
+        }, IntPtr.Zero);
+        return visible;
+    });
+
+    private static bool ForEachProcess(Func<int, bool> test)
+    {
+        var processes = Process.GetProcessesByName(ProcessName);
+        try
+        {
+            return processes.Any(p => test(p.Id));
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
+    }
+
     /// <summary>The process's own top-level MFC window titled "MSI Afterburner", visible or not.</summary>
     private static List<IntPtr> MainWindows(int processId)
     {

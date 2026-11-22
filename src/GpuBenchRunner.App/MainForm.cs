@@ -1543,6 +1543,7 @@ internal sealed partial class MainForm : Form
         foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId })
             field.Enabled = !running;
         UpdateTeraBoxOpen();
+        UpdateAfterburnerOpen();
         UpdateInventoryControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);

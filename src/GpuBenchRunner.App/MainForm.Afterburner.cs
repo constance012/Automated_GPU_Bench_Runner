@@ -20,6 +20,7 @@ internal sealed partial class MainForm
 
     private readonly TextBox _afterburnerPath = new() { Dock = DockStyle.Fill };
     private readonly Button _afterburnerBrowse = new() { Text = "Browse…", AutoSize = true };
+    private readonly Button _afterburnerOpen = new() { Text = "Open", AutoSize = true, Margin = new Padding(0, 3, 6, 3) };
     private readonly Label _afterburnerStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
 
     /// <summary>The GPUs of the last GPU-Z detection, in Afterburner's GPU1, GPU2 order; empty until then.</summary>
@@ -36,7 +37,7 @@ internal sealed partial class MainForm
         table.Controls.Add(_afterburnerBrowse, 2, rowIndex);
         var tail = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         _afterburnerStatus.Margin = new Padding(3, 8, 0, 0);
-        tail.Controls.AddRange([_afterburnerEnabled, _afterburnerStatus]);
+        tail.Controls.AddRange([_afterburnerOpen, _afterburnerEnabled, _afterburnerStatus]);
         table.Controls.Add(tail, 3, rowIndex);
         table.SetColumnSpan(tail, 6);
 
@@ -59,6 +60,10 @@ internal sealed partial class MainForm
         };
         _afterburnerPath.Leave += (_, _) => SaveAfterburnerPath();
         _afterburnerBrowse.Click += (_, _) => BrowseExe(_afterburnerPath, "Choose MSIAfterburner.exe", SaveAfterburnerPath);
+        _afterburnerPath.TextChanged += (_, _) => UpdateAfterburnerOpen();
+        _afterburnerOpen.Click += async (_, _) => await OpenAfterburnerAsync();
+        _toolTip.SetToolTip(_afterburnerOpen, "Start MSI Afterburner, or bring its window up if it is running");
+        UpdateAfterburnerOpen();
         _toolTip.SetToolTip(_afterburnerEnabled,
             "After every GPU-Z detection, name Afterburner's GPU and memory graphs after this card (\"GTX 1080 Ti\", " +
             "\"GDDR5X\") and put them at the top of the OSD. Afterburner restarts when that changes anything.");
@@ -93,6 +98,45 @@ internal sealed partial class MainForm
     private AfterburnerService AfterburnerService() => new(_config.Afterburner.ExePath, _userDir);
 
     /// <summary>
+    /// Greyed out without a path, while a job runs (Afterburner's window would cover the benchmark being captured) and
+    /// while the graphs are being relabelled (Afterburner is closed and started again then).
+    /// </summary>
+    private void UpdateAfterburnerOpen() =>
+        _afterburnerOpen.Enabled = _runner is null && !_afterburnerBusy && _afterburnerPath.Text.Trim().Length > 0;
+
+    /// <summary>The Open button: starts Afterburner, or brings its window up when it runs in the tray.</summary>
+    private async Task OpenAfterburnerAsync()
+    {
+        SaveAfterburnerPath(); // a path typed but not yet saved (the box may still have focus)
+        if (_afterburnerBusy)
+            return; // a new path relabels the graphs, which starts Afterburner anyway
+
+        if (AfterburnerService().FindExePath() is not { } exe)
+        {
+            _console.Write(ConsoleLevel.Warning, "afterburner", "MSI Afterburner was not found: set its path on the MSI Afterburner row.");
+            return;
+        }
+
+        _afterburnerOpen.Enabled = false;
+        try
+        {
+            await new AfterburnerProcess().OpenAsync(exe, _appClosing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            _console.Write(ConsoleLevel.Warning, "afterburner", $"Could not open MSI Afterburner: {ex.Message}");
+        }
+        finally
+        {
+            UpdateAfterburnerOpen();
+        }
+    }
+
+    /// <summary>
     /// Labels Afterburner's graphs with the last detection's GPUs, when the checkbox is ticked. One run at a time; a
     /// request during a run starts another one afterwards, with the settings as they are then.
     /// </summary>
@@ -107,6 +151,7 @@ internal sealed partial class MainForm
         }
 
         _afterburnerBusy = true;
+        UpdateAfterburnerOpen();
         try
         {
             do
@@ -127,6 +172,7 @@ internal sealed partial class MainForm
         finally
         {
             _afterburnerBusy = false;
+            UpdateAfterburnerOpen();
         }
     }
 
