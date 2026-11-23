@@ -6,6 +6,17 @@ namespace GpuBenchRunner.Core.Tests.Afterburner;
 public class AfterburnerLabelsTests
 {
     [Fact]
+    public void Relabel_names_every_GPU_after_the_forms_model_and_keeps_the_memory()
+    {
+        var gpus = AfterburnerGpu.WithModel(
+            [new AfterburnerGpu("HD 6800 Series", "GDDR5 (Hynix)"), new AfterburnerGpu("HD 6800 Series", "GDDR5 (Elpida)")],
+            "  HD 6990 ");
+
+        Assert.Equal([new AfterburnerGpu("HD 6990", "GDDR5 (Hynix)"), new AfterburnerGpu("HD 6990", "GDDR5 (Elpida)")], gpus);
+        Assert.Equal("HD 6990 1", AfterburnerLabels.For(gpus)[0].Group);
+    }
+
+    [Fact]
     public void One_GPU_uses_Afterburners_single_GPU_names_GPU_line_first()
     {
         var labels = AfterburnerLabels.For([new AfterburnerGpu("GTX 1080 Ti", "GDDR5X (Micron)")]);
