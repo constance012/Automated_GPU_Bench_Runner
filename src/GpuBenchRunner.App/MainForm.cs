@@ -1485,8 +1485,9 @@ internal sealed partial class MainForm : Form
             _console.Write(ConsoleLevel.Warning, "furmark", $"Running FurMark on {passive.CardId} despite its passive cooler, as confirmed.");
         }
 
-        // A sound still ringing for the last job stops; the chosen speaker may be gone after a card swap.
+        // A sound still ringing for the last job (or a test) stops; the chosen speaker may be gone after a card swap.
         _alerts.Acknowledge();
+        _soundTestStop?.Cancel();
         CheckSoundDevice();
 
         // Results go to the card loaded when the job starts (the Card ID box is locked while it runs).

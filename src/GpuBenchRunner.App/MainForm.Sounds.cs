@@ -37,6 +37,9 @@ internal sealed partial class MainForm
     private bool _fillingSoundDevices;
     private int _savedVolume;
     private string? _lastSoundProblem;
+    private CancellationTokenSource? _soundTestStop; // set while the Test button plays (and reads Stop)
+
+    private const string TestToolTip = "Play every alert sound in turn (even when muted); press Stop to end it early";
 
     /// <summary>One entry of the device list: what is saved (a name without the driver part) and what is shown.</summary>
     private sealed record SoundDeviceItem(string Saved, string Text)
@@ -97,7 +100,7 @@ internal sealed partial class MainForm
 
         _toolTip.SetToolTip(_soundDevice,
             "Where the alert sounds play. The TV is kept by name, so it is found again behind the next card's HDMI audio.");
-        _toolTip.SetToolTip(_soundTest, "Play every alert sound in turn (even when muted)");
+        _toolTip.SetToolTip(_soundTest, TestToolTip);
         _toolTip.SetToolTip(_soundMuted, "No alert sounds");
         _toolTip.SetToolTip(_soundVolume, "Alert volume, on top of Windows' own volume");
 
@@ -172,18 +175,30 @@ internal sealed partial class MainForm
 
     private void ShowVolume() => _soundVolumeValue.Text = $"{_soundVolume.Value} %";
 
+    /// <summary>The Test button plays every sound in turn and turns into Stop until they have played.</summary>
     private async Task TestSoundsAsync()
     {
+        if (_soundTestStop is not null)
+        {
+            _soundTestStop.Cancel();
+            return;
+        }
+
         SaveVolume();
         _alerts.Acknowledge();
-        _soundTest.Enabled = false;
+        using var stop = new CancellationTokenSource();
+        _soundTestStop = stop;
+        _soundTest.Text = "Stop";
+        _toolTip.SetToolTip(_soundTest, "Stop the test sounds");
         try
         {
-            await _alerts.TestAsync();
+            await _alerts.TestAsync(stop.Token);
         }
         finally
         {
-            _soundTest.Enabled = true;
+            _soundTestStop = null;
+            _soundTest.Text = "Test";
+            _toolTip.SetToolTip(_soundTest, TestToolTip);
         }
     }
 
