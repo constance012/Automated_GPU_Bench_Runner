@@ -89,6 +89,17 @@
     "enabled": true,
     "exePath": ""
   },
+  // Alert sounds, loud enough to hear across the room. muted, volume (0-100) and outputDevice are set on the form's
+  // Sound row; outputDevice is the device's name without the driver in brackets, empty = Windows' default. The end of
+  // a job and a watchdog abort repeat until the form is clicked, for repeatMinutes at most.
+  "sounds": {
+    "muted": false,
+    "volume": 100,
+    "outputDevice": "",
+    "jobEndRepeatSeconds": 30,
+    "abortRepeatSeconds": 10,
+    "repeatMinutes": 5
+  },
   // The Google inventory sheet: load a card by its Card ID, write each step's result back after a job. Its link or ID
   // is set on the form (saved to config.local.json); empty = cards are typed and nothing is written. The service
   // account's JSON key: empty = %LocalAppData%\GpuBenchRunner\google-service-account.json. Share the sheet with the

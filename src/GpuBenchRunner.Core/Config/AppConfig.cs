@@ -16,6 +16,8 @@ public sealed class AppConfig
 
     public InventoryConfig Inventory { get; set; } = new();
 
+    public SoundConfig Sounds { get; set; } = new();
+
     /// <summary>
     /// Where steps save PNGs until every step has finished. Must be outside the synced folder. Empty means
     /// <c>%LocalAppData%\GpuBenchRunner\staging</c>.
@@ -115,6 +117,33 @@ public sealed class AfterburnerConfig
 
     /// <summary>MSIAfterburner.exe; empty = the running Afterburner's, else the default install folder's.</summary>
     public string ExePath { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The alert sounds (<c>Core.Sounds</c>): mute, volume and output device are set on the form's Sound row; the repeat
+/// timings only here.
+/// </summary>
+public sealed class SoundConfig
+{
+    public bool Muted { get; set; }
+
+    /// <summary>0–100, on top of Windows' own volume.</summary>
+    public int Volume { get; set; } = 100;
+
+    /// <summary>
+    /// The playback device's name without the driver part in brackets ("SAMSUNG" for "SAMSUNG (NVIDIA High Definition
+    /// Audio)"), so the same TV is found behind every card's HDMI audio. Empty = Windows' default device.
+    /// </summary>
+    public string OutputDevice { get; set; } = string.Empty;
+
+    /// <summary>How often the end-of-job sounds (passed, failed) repeat until the form is clicked.</summary>
+    public int JobEndRepeatSeconds { get; set; } = 30;
+
+    /// <summary>How often the watchdog abort siren repeats until the form is clicked.</summary>
+    public int AbortRepeatSeconds { get; set; } = 10;
+
+    /// <summary>Repeating sounds stop by themselves after this long.</summary>
+    public int RepeatMinutes { get; set; } = 5;
 }
 
 /// <summary>
