@@ -98,6 +98,21 @@ public class AlertPlayerTests
     }
 
     [Fact]
+    public async Task Stopping_the_test_ends_it_early()
+    {
+        var output = new FakeOutput { Slow = true, SlowFor = TimeSpan.FromSeconds(30) };
+        using var player = new AlertPlayer(output, () => new SoundConfig(), new FakeClock(output));
+        using var stop = new CancellationTokenSource();
+
+        var test = player.TestAsync(stop.Token);
+        await WaitUntil(() => output.Plays.Count == 1);
+        stop.Cancel();
+
+        await test.WaitAsync(Wait);
+        Assert.True(output.WasStopped);
+    }
+
+    [Fact]
     public async Task A_sound_plays_on_the_chosen_device_at_the_chosen_volume()
     {
         var output = new FakeOutput();
@@ -170,6 +185,10 @@ public class AlertPlayerTests
 
         public bool Slow { get; init; }
 
+        public TimeSpan SlowFor { get; init; } = TimeSpan.FromMilliseconds(50);
+
+        public bool WasStopped { get; private set; }
+
         public bool Fails { get; init; }
 
         public int MostAtOnce { get; private set; }
@@ -192,8 +211,13 @@ public class AlertPlayerTests
             try
             {
                 if (Slow)
-                    await Task.Delay(50, cancellationToken);
+                    await Task.Delay(SlowFor, cancellationToken);
                 OnPlay?.Invoke(count);
+            }
+            catch (OperationCanceledException)
+            {
+                WasStopped = true;
+                throw;
             }
             finally
             {
