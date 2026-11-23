@@ -8,6 +8,7 @@ using GpuBenchRunner.Core.Inventory;
 using GpuBenchRunner.Core.Jobs;
 using GpuBenchRunner.Core.Monitoring;
 using GpuBenchRunner.Core.Naming;
+using GpuBenchRunner.Core.Sounds;
 using GpuBenchRunner.Core.Steps;
 using GpuBenchRunner.Upload;
 
@@ -274,6 +275,9 @@ internal sealed partial class MainForm : Form
         _sheetStatus.Margin = new Padding(3, 8, 0, 0);
         table.Controls.Add(_sheetStatus, 3, rowIndex);
         table.SetColumnSpan(_sheetStatus, 6);
+        rowIndex++;
+
+        AddSoundRow(table, rowIndex);
 
         box.Controls.Add(table);
         return box;
@@ -414,6 +418,7 @@ internal sealed partial class MainForm : Form
         _toolTip.SetToolTip(_teraBoxOpen, "Start TeraBox, or bring its window to the front if it is running");
         UpdateTeraBoxOpen();
         WireAfterburner();
+        WireSounds();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
@@ -450,6 +455,7 @@ internal sealed partial class MainForm : Form
         _ = EnsureTeraBoxAsync();
         _teraBoxTimer.Start();
         ConnectInventory(log: true);
+        CheckSoundDevice();
 
         if (File.Exists(_config.GetStep("gpuz")?.ExePath))
             await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
@@ -473,6 +479,9 @@ internal sealed partial class MainForm : Form
                 break;
             case TemperatureEvent temperature:
                 ShowTemperature(temperature);
+                break;
+            case TemperatureWarningEvent:
+                _alerts.Play(AlertSound.TemperatureWarning);
                 break;
         }
     }
@@ -547,6 +556,7 @@ internal sealed partial class MainForm : Form
         _teraBoxTimer.Stop();
         _temperatureSource?.Dispose();
         _account?.Dispose();
+        StopSounds();
     }
 
     // ---------------------------------------------------------------- config
@@ -1402,6 +1412,7 @@ internal sealed partial class MainForm : Form
             _pending = null;
             _console.Write(ConsoleLevel.Success, "sheet",
                 $"Wrote {cardId} (row {row}): {results.Describe(_config.Inventory.Columns)}.");
+            _alerts.Play(AlertSound.SheetWritten);
 
             if (_loadedCard is { } loaded && loaded.CardId.Equals(cardId, StringComparison.OrdinalIgnoreCase))
             {
@@ -1474,6 +1485,10 @@ internal sealed partial class MainForm : Form
             _console.Write(ConsoleLevel.Warning, "furmark", $"Running FurMark on {passive.CardId} despite its passive cooler, as confirmed.");
         }
 
+        // A sound still ringing for the last job stops; the chosen speaker may be gone after a card swap.
+        _alerts.Acknowledge();
+        CheckSoundDevice();
+
         // Results go to the card loaded when the job starts (the Card ID box is locked while it runs).
         var sheetCard = _loadedCard;
         SaveHistory();
@@ -1500,6 +1515,7 @@ internal sealed partial class MainForm : Form
                 JobOutcome.Cancelled => "Cancelled: nothing saved to the synced folder.",
                 _ => "Failed: nothing saved to the synced folder.",
             };
+            PlayJobEndSound(result);
 
             var jobEnded = DateTime.UtcNow;
             await WriteJobResultsAsync(sheetCard, result);
@@ -1516,6 +1532,7 @@ internal sealed partial class MainForm : Form
         catch (Exception ex)
         {
             _console.Write(ConsoleLevel.Error, "app", $"The runner stopped unexpectedly: {ex.Message}");
+            PlayJobEndSound(new JobResult(JobOutcome.Failed, ex.Message, []));
         }
         finally
         {
