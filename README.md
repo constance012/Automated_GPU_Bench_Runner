@@ -19,7 +19,7 @@ client's folder backup uploads them.
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
 | 6 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
-| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray | `GTX 1080 Ti` / `GDDR5X` lines |
+| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray, and Relabel names the graphs after the form's model when GPU-Z only knows the series | `GTX 1080 Ti` / `GDDR5X` lines |
 
 ## Status
 
@@ -150,6 +150,12 @@ the old graph, and the console names them. A missing Afterburner, one that won't
 detected GPUs' graphs under any name is a console warning, never a job failure. The row's **Open** button starts
 Afterburner or brings its window up from the tray (it launches the exe again, which Afterburner answers by showing its
 existing window); it is greyed out while a job runs and while the graphs are being relabelled.
+
+GPU-Z only knows the series of some old AMD cards ("HD 6800 Series", "R9 200 Series"). For those, load the card from
+the sheet (or type its model) and press **Relabel**: the GPU graphs get the **Model** box's model instead of GPU-Z's
+name, every GPU of an SLI pair or dual-GPU card included, while the memory graphs keep GPU-Z's memory type. It works with
+the checkbox ticked or not, needs a GPU-Z detection first (for the GPU count and memory type), and is greyed out like
+**Open**. The next GPU-Z detection labels the graphs with GPU-Z's name again.
 
 ### Sound alerts
 
