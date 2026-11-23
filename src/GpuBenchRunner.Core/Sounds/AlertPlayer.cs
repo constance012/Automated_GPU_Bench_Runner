@@ -143,8 +143,15 @@ public sealed class AlertPlayer : IDisposable
         return true;
     }
 
-    /// <summary>Every sound in turn with a second between them, muted or not (the Sound row's Test button).</summary>
-    public Task TestAsync() => PlayOnceAsync(() => AlertSounds.RenderAll(1.0), _disposed.Token);
+    /// <summary>
+    /// Every sound in turn with a second between them, muted or not (the Sound row's Test button). Returns when they
+    /// have played, or at once when <paramref name="cancellationToken"/> stops them (the Stop button).
+    /// </summary>
+    public async Task TestAsync(CancellationToken cancellationToken = default)
+    {
+        using var test = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token, cancellationToken);
+        await PlayOnceAsync(() => AlertSounds.RenderAll(1.0), test.Token).ConfigureAwait(false);
+    }
 
     private async Task RepeatAsync(AlertSound sound, TimeSpan interval, TimeSpan maxDuration, CancellationTokenSource repeat)
     {
