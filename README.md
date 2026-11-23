@@ -166,8 +166,8 @@ are made in code from a few notes at startup (no audio files), every one at the 
 
 A repeating sound stops when you click anywhere on the form or press a key in it, when a new job starts, or by itself
 after 5 minutes (`sounds.jobEndRepeatSeconds`, `abortRepeatSeconds`, `repeatMinutes`). A Cancel and console warnings
-are silent. The **Sound** row holds the output device, **Test** (plays every sound in turn, even muted), **Mute** and a
-**Volume** slider on top of Windows' own volume.
+are silent. The **Sound** row holds the output device, **Test** (plays every sound in turn, even muted; it reads
+**Stop** while playing, to end it early), **Mute** and a **Volume** slider on top of Windows' own volume.
 
 On the bench the sound goes to the TV through the tested card's HDMI audio, so every card brings its own playback
 device ("SAMSUNG (NVIDIA High Definition Audio)"). The device list keeps the choice by its name without the driver part
