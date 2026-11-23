@@ -141,7 +141,10 @@ warning breaks the build.
   Nothing is closed or written when the graphs already match. Problems are console warnings, never job failures.
   The row's Open button (`AfterburnerProcess.OpenAsync`, greyed out with no path, during a job or a relabel) launches
   the exe again, which makes a running Afterburner show its window; one not running is started, and launched once
-  more if it stays hidden in the tray ("Start minimized").
+  more if it stays hidden in the tray ("Start minimized"). The row's Relabel button (greyed out like Open) labels now with
+  the Model box's model for every GPU (`AfterburnerGpu.WithModel`; GPU-Z names some old AMD cards by series, "HD 6800
+  Series"), ticked or not; it needs a detection for the GPU count and memory types, and the next detection relabels with
+  GPU-Z's name.
 - **Sound alerts** (Core `Sounds/`, v1.2.0; App `Audio/`, `MainForm.Sounds.cs`): `AlertSounds` holds each sound as
   `Note`s (start, length, glide, harmonics, bell decay) around 0.6–3 kHz; `SoundSynth` renders them mono 44.1 kHz with a
   4 ms fade in and 12 ms fade out and normalizes every sound to `Peak` (-1 dBFS). `AlertPlayer` renders them once in the
