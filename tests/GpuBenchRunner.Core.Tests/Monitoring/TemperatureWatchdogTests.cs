@@ -126,6 +126,30 @@ public class TemperatureWatchdogTests
     }
 
     [Fact]
+    public void A_job_warns_once_with_a_warning_event_for_the_sound()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(90), Config, new SyncProgress(events));
+        watchdog.SetJob(_ => { });
+
+        watchdog.Check();
+        watchdog.Check();
+
+        Assert.Equal(90f, Assert.Single(events.OfType<TemperatureWarningEvent>()).Celsius);
+    }
+
+    [Fact]
+    public void No_warning_event_without_a_job()
+    {
+        var events = new List<JobEvent>();
+        var watchdog = new TemperatureWatchdog(new FakeSource(90), Config, new SyncProgress(events));
+
+        watchdog.Check();
+
+        Assert.Empty(events.OfType<TemperatureWarningEvent>());
+    }
+
+    [Fact]
     public void No_sensor_reports_unknown()
     {
         var events = new List<JobEvent>();
