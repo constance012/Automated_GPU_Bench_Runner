@@ -41,6 +41,7 @@ config/
 src/
   GpuBenchRunner.App/            WinForms UI (job form, step rows, console, Start/Cancel), runs as administrator
     Hardware/                    LibreHardwareMonitor temperature source
+    Audio/                       WASAPI playback of the alert sounds on the chosen device (NAudio)
   GpuBenchRunner.Core/
     Naming/                      FileNameBuilder, CardInfo, CaseStyle
     Config/                      AppConfig, StepConfig, ConfigLoader, FormHistory
@@ -53,6 +54,7 @@ src/
     Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep
     Inventory/                   Google Sheets (service account sign-in, REST calls), card lookup, job results
     Afterburner/                 MSIAfterburner.cfg graph labels and order, closing and restarting Afterburner
+    Sounds/                      alert sounds made from notes, WAV writer, AlertPlayer (repeats, mute, volume)
   GpuBenchRunner.Upload/         TeraBoxClient (checks and starts the desktop client), IUploader (unused)
 tests/
   GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
@@ -148,6 +150,36 @@ the old graph, and the console names them. A missing Afterburner, one that won't
 detected GPUs' graphs under any name is a console warning, never a job failure. The row's **Open** button starts
 Afterburner or brings its window up from the tray (it launches the exe again, which Afterburner answers by showing its
 existing window); it is greyed out while a job runs and while the graphs are being relabelled.
+
+### Sound alerts
+
+The runner plays a sound when something happens, loud and distinct enough to hear from across the room. The sounds
+are made in code from a few notes at startup (no audio files), every one at the same peak loudness:
+
+| Event | Sound | Repeats |
+|-------|-------|---------|
+| Job finished, every step passed | three rising bell notes | every 30 s |
+| Job finished with a failed step (OCCT VRAM errors included), or a crash or error stopped it | two buzzing notes sliding down | every 30 s |
+| Temperature above 85 °C during a job | two short beeps | once per job |
+| Watchdog abort (above 95 °C) | a fast high/low siren | every 10 s |
+| Results written to the inventory sheet | one soft bell note | once |
+
+A repeating sound stops when you click anywhere on the form or press a key in it, when a new job starts, or by itself
+after 5 minutes (`sounds.jobEndRepeatSeconds`, `abortRepeatSeconds`, `repeatMinutes`). A Cancel and console warnings
+are silent. The **Sound** row holds the output device, **Test** (plays every sound in turn, even muted), **Mute** and a
+**Volume** slider on top of Windows' own volume.
+
+On the bench the sound goes to the TV through the tested card's HDMI audio, so every card brings its own playback
+device ("SAMSUNG (NVIDIA High Definition Audio)"). The device list keeps the choice by its name without the driver part
+in brackets (`SAMSUNG`), so the same TV is found again behind the next card, whatever Windows' default is. When it isn't
+connected (a card without HDMI audio, or its audio driver missing) the console warns at startup and before each job,
+and the sounds play on Windows' default. A sound that can't play is a console warning, never a job failure.
+
+To try the sounds outside the app, write them as WAV files:
+
+```powershell
+$env:GPUBENCHRUNNER_SOUND_SAMPLES = "$PWD\artifacts\sound-samples"; dotnet test tests/GpuBenchRunner.Core.Tests --filter SoundSampleExport
+```
 
 ### Inventory sheet
 
