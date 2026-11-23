@@ -21,6 +21,7 @@ internal sealed partial class MainForm
     private readonly TextBox _afterburnerPath = new() { Dock = DockStyle.Fill };
     private readonly Button _afterburnerBrowse = new() { Text = "Browse…", AutoSize = true };
     private readonly Button _afterburnerOpen = new() { Text = "Open", AutoSize = true, Margin = new Padding(0, 3, 6, 3) };
+    private readonly Button _afterburnerRelabel = new() { Text = "Relabel", AutoSize = true, Margin = new Padding(0, 3, 6, 3) };
     private readonly Label _afterburnerStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
 
     /// <summary>The GPUs of the last GPU-Z detection, in Afterburner's GPU1, GPU2 order; empty until then.</summary>
@@ -37,7 +38,7 @@ internal sealed partial class MainForm
         table.Controls.Add(_afterburnerBrowse, 2, rowIndex);
         var tail = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         _afterburnerStatus.Margin = new Padding(3, 8, 0, 0);
-        tail.Controls.AddRange([_afterburnerOpen, _afterburnerEnabled, _afterburnerStatus]);
+        tail.Controls.AddRange([_afterburnerOpen, _afterburnerRelabel, _afterburnerEnabled, _afterburnerStatus]);
         table.Controls.Add(tail, 3, rowIndex);
         table.SetColumnSpan(tail, 6);
 
@@ -62,7 +63,11 @@ internal sealed partial class MainForm
         _afterburnerBrowse.Click += (_, _) => BrowseExe(_afterburnerPath, "Choose MSIAfterburner.exe", SaveAfterburnerPath);
         _afterburnerPath.TextChanged += (_, _) => UpdateAfterburnerOpen();
         _afterburnerOpen.Click += async (_, _) => await OpenAfterburnerAsync();
+        _afterburnerRelabel.Click += async (_, _) => await RelabelAfterburnerAsync();
         _toolTip.SetToolTip(_afterburnerOpen, "Start MSI Afterburner, or bring its window up if it is running");
+        _toolTip.SetToolTip(_afterburnerRelabel,
+            "Name Afterburner's GPU graphs after the Model box (e.g. loaded from the sheet) instead of GPU-Z's name, " +
+            "when GPU-Z only knows the series (\"HD 6800 Series\"). The memory graphs keep GPU-Z's memory type.");
         UpdateAfterburnerOpen();
         _toolTip.SetToolTip(_afterburnerEnabled,
             "After every GPU-Z detection, name Afterburner's GPU and memory graphs after this card (\"GTX 1080 Ti\", " +
@@ -102,7 +107,34 @@ internal sealed partial class MainForm
     /// while the graphs are being relabelled (Afterburner is closed and started again then).
     /// </summary>
     private void UpdateAfterburnerOpen() =>
-        _afterburnerOpen.Enabled = _runner is null && !_afterburnerBusy && _afterburnerPath.Text.Trim().Length > 0;
+        _afterburnerOpen.Enabled = _afterburnerRelabel.Enabled =
+            _runner is null && !_afterburnerBusy && _afterburnerPath.Text.Trim().Length > 0;
+
+    /// <summary>
+    /// The Relabel button: labels the graphs now with the Model box's model (GPU-Z may only name the series of an old
+    /// AMD card, "HD 6800 Series" or "R9 200 Series"), whether the checkbox is ticked or not. The GPU count and memory
+    /// types still come from GPU-Z's detection.
+    /// </summary>
+    private async Task RelabelAfterburnerAsync()
+    {
+        SaveAfterburnerPath(); // a path typed but not yet saved (the box may still have focus)
+        var model = _model.Text.Trim();
+        if (model.Length == 0)
+        {
+            _console.Write(ConsoleLevel.Warning, "afterburner", "Type or load the card's model first: Relabel names the graphs after the Model box.");
+            return;
+        }
+
+        if (_afterburnerGpus.Count == 0)
+        {
+            _console.Write(ConsoleLevel.Warning, "afterburner",
+                "Detect the card with GPU-Z first: Relabel needs its GPU count and memory type.");
+            return;
+        }
+
+        _console.Write(ConsoleLevel.Info, "afterburner", $"Relabelling Afterburner's graphs as {model}.");
+        await LabelAfterburnerAsync(model);
+    }
 
     /// <summary>The Open button: starts Afterburner, or brings its window up when it runs in the tray.</summary>
     private async Task OpenAfterburnerAsync()
@@ -137,12 +169,13 @@ internal sealed partial class MainForm
     }
 
     /// <summary>
-    /// Labels Afterburner's graphs with the last detection's GPUs, when the checkbox is ticked. One run at a time; a
-    /// request during a run starts another one afterwards, with the settings as they are then.
+    /// Labels Afterburner's graphs with the last detection's GPUs, when the checkbox is ticked, or with
+    /// <paramref name="model"/> (the Relabel button) whether it is ticked or not. One run at a time; a request during a
+    /// run starts another one afterwards, with the settings as they are then (and GPU-Z's model).
     /// </summary>
-    private async Task LabelAfterburnerAsync()
+    private async Task LabelAfterburnerAsync(string? model = null)
     {
-        if (!_config.Afterburner.Enabled || _afterburnerGpus.Count == 0 || _runner is not null)
+        if ((model is null && !_config.Afterburner.Enabled) || _afterburnerGpus.Count == 0 || _runner is not null)
             return;
         if (_afterburnerBusy)
         {
@@ -157,11 +190,12 @@ internal sealed partial class MainForm
             do
             {
                 _afterburnerAgain = false;
-                var gpus = _afterburnerGpus;
+                var gpus = model is null ? _afterburnerGpus : AfterburnerGpu.WithModel(_afterburnerGpus, model);
+                model = null; // a run asked for meanwhile is an automatic one
                 var service = AfterburnerService();
                 ShowAfterburner("Labelling Afterburner's graphs…", SystemColors.GrayText);
                 var result = await Task.Run(() => service.LabelAsync(gpus, AfterburnerProgress, _appClosing.Token));
-                ReportAfterburner(result);
+                ReportAfterburner(result, gpus);
             }
             while (_afterburnerAgain && _config.Afterburner.Enabled && _runner is null);
         }
@@ -183,7 +217,7 @@ internal sealed partial class MainForm
         BeginInvoke(() => _console.Write(ConsoleLevel.Info, "afterburner", message));
     }
 
-    private void ReportAfterburner(AfterburnerResult result)
+    private void ReportAfterburner(AfterburnerResult result, IReadOnlyList<AfterburnerGpu> gpus)
     {
         _console.Write(result.Outcome switch
         {
@@ -207,7 +241,7 @@ internal sealed partial class MainForm
         if (result.ExePath is { } exe && _config.Afterburner.ExePath.Length == 0 && _afterburnerPath.Text.Trim().Length == 0)
             _afterburnerPath.Text = _afterburnerShownPath = exe;
 
-        var described = Core.Afterburner.AfterburnerService.Describe(_afterburnerGpus);
+        var described = Core.Afterburner.AfterburnerService.Describe(gpus);
         switch (result.Outcome)
         {
             case AfterburnerOutcome.Labelled:
