@@ -92,6 +92,18 @@ public class ConfigExampleTests
     }
 
     [Fact]
+    public void Example_sounds_repeat_every_30_and_10_seconds_for_5_minutes_on_Windows_default()
+    {
+        var sounds = LoadExample().Sounds;
+        Assert.False(sounds.Muted);
+        Assert.Equal(100, sounds.Volume);
+        Assert.Equal(string.Empty, sounds.OutputDevice);
+        Assert.Equal(30, sounds.JobEndRepeatSeconds);
+        Assert.Equal(10, sounds.AbortRepeatSeconds);
+        Assert.Equal(5, sounds.RepeatMinutes);
+    }
+
+    [Fact]
     public void Warning_temperature_at_or_above_the_abort_limit_is_reported()
     {
         var config = LoadExample();
