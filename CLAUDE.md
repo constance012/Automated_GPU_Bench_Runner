@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (in progress).
 
 ## Git workflow
 
@@ -85,7 +85,7 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
   `HeavenStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
@@ -141,7 +141,23 @@ warning breaks the build.
   Nothing is closed or written when the graphs already match. Problems are console warnings, never job failures.
   The row's Open button (`AfterburnerProcess.OpenAsync`, greyed out with no path, during a job or a relabel) launches
   the exe again, which makes a running Afterburner show its window; one not running is started, and launched once
-  more if it stays hidden in the tray ("Start minimized").
+  more if it stays hidden in the tray ("Start minimized"). The row's Relabel button (greyed out like Open) labels now with
+  the Model box's model for every GPU (`AfterburnerGpu.WithModel`; GPU-Z names some old AMD cards by series, "HD 6800
+  Series"), ticked or not; it needs a detection for the GPU count and memory types, and the next detection relabels with
+  GPU-Z's name.
+- **Sound alerts** (Core `Sounds/`, v1.2.0; App `Audio/`, `MainForm.Sounds.cs`): `AlertSounds` holds each sound as
+  `Note`s (start, length, glide, harmonics, bell decay) around 0.6–3 kHz; `SoundSynth` renders them mono 44.1 kHz with a
+  4 ms fade in and 12 ms fade out and normalizes every sound to `Peak` (-1 dBFS). `AlertPlayer` renders them once in the
+  background, plays one at a time (`ISoundOutput`), scales by volume ((v/100)²), and repeats the end-of-job sound
+  (`ForJob`: passed; failed, OCCT VRAM errors included; watchdog abort = siren; Cancel = none) every
+  `jobEndRepeatSeconds`/`abortRepeatSeconds` until `Acknowledge` or `repeatMinutes`. The form acknowledges on any click
+  or key in it (`AcknowledgeFilter`, an `IMessageFilter`) and at Start. The watchdog's `TemperatureWarningEvent` (once per
+  job, with its console warning) plays the beeps; a sheet write plays the soft chime. `WasapiSoundOutput` (NAudio.Wasapi,
+  shared mode) looks the device up for every sound, resamples to the device's mix format and spreads mono to its
+  channels. The bench's sound goes to the TV over the tested card's HDMI audio, so `sounds.outputDevice` is the name
+  without the driver in brackets (`AudioDeviceNames.WithoutDriver`) and is matched again behind every card; missing →
+  console warning at startup and before a job, Windows' default plays. `SoundSampleExport` (skipped unless
+  `GPUBENCHRUNNER_SOUND_SAMPLES` names a full path) writes the WAVs to try on the bench.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle

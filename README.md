@@ -19,7 +19,7 @@ client's folder backup uploads them.
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
 | 6 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
-| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray | `GTX 1080 Ti` / `GDDR5X` lines |
+| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray, and Relabel names the graphs after the form's model when GPU-Z only knows the series | `GTX 1080 Ti` / `GDDR5X` lines |
 
 ## Status
 
@@ -30,7 +30,8 @@ client's folder backup uploads them.
 | M2 | OCCT VRAM and Unigine Heaven steps, Heaven settings on the form, scaled displays, release `v0.2.0` | done (`v0.2.0`) |
 | M3 | Start the TeraBox desktop client on launch, release `v0.3.0` | done (`v0.3.0`, fix `v0.3.1`) |
 | M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | done (`v1.0.0`, fix `v1.0.1`) |
-| v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs | in progress |
+| v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs, release `v1.1.0` | done (`v1.1.0`) |
+| v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room | in progress |
 
 ## Layout
 
@@ -40,6 +41,7 @@ config/
 src/
   GpuBenchRunner.App/            WinForms UI (job form, step rows, console, Start/Cancel), runs as administrator
     Hardware/                    LibreHardwareMonitor temperature source
+    Audio/                       WASAPI playback of the alert sounds on the chosen device (NAudio)
   GpuBenchRunner.Core/
     Naming/                      FileNameBuilder, CardInfo, CaseStyle
     Config/                      AppConfig, StepConfig, ConfigLoader, FormHistory
@@ -52,6 +54,7 @@ src/
     Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep
     Inventory/                   Google Sheets (service account sign-in, REST calls), card lookup, job results
     Afterburner/                 MSIAfterburner.cfg graph labels and order, closing and restarting Afterburner
+    Sounds/                      alert sounds made from notes, WAV writer, AlertPlayer (repeats, mute, volume)
   GpuBenchRunner.Upload/         TeraBoxClient (checks and starts the desktop client), IUploader (unused)
 tests/
   GpuBenchRunner.Core.Tests/     xUnit tests (naming, config, runner, GPU-Z dump, watchdog, capture)
@@ -147,6 +150,42 @@ the old graph, and the console names them. A missing Afterburner, one that won't
 detected GPUs' graphs under any name is a console warning, never a job failure. The row's **Open** button starts
 Afterburner or brings its window up from the tray (it launches the exe again, which Afterburner answers by showing its
 existing window); it is greyed out while a job runs and while the graphs are being relabelled.
+
+GPU-Z only knows the series of some old AMD cards ("HD 6800 Series", "R9 200 Series"). For those, load the card from
+the sheet (or type its model) and press **Relabel**: the GPU graphs get the **Model** box's model instead of GPU-Z's
+name, every GPU of an SLI pair or dual-GPU card included, while the memory graphs keep GPU-Z's memory type. It works with
+the checkbox ticked or not, needs a GPU-Z detection first (for the GPU count and memory type), and is greyed out like
+**Open**. The next GPU-Z detection labels the graphs with GPU-Z's name again.
+
+### Sound alerts
+
+The runner plays a sound when something happens, loud and distinct enough to hear from across the room. The sounds
+are made in code from a few notes at startup (no audio files), every one at the same peak loudness:
+
+| Event | Sound | Repeats |
+|-------|-------|---------|
+| Job finished, every step passed | three rising bell notes | every 30 s |
+| Job finished with a failed step (OCCT VRAM errors included), or a crash or error stopped it | two buzzing notes sliding down | every 30 s |
+| Temperature above 85 °C during a job | two short beeps | once per job |
+| Watchdog abort (above 95 °C) | a fast high/low siren | every 10 s |
+| Results written to the inventory sheet | one soft bell note | once |
+
+A repeating sound stops when you click anywhere on the form or press a key in it, when a new job starts, or by itself
+after 5 minutes (`sounds.jobEndRepeatSeconds`, `abortRepeatSeconds`, `repeatMinutes`). A Cancel and console warnings
+are silent. The **Sound** row holds the output device, **Test** (plays every sound in turn, even muted; it reads
+**Stop** while playing, to end it early), **Mute** and a **Volume** slider on top of Windows' own volume.
+
+On the bench the sound goes to the TV through the tested card's HDMI audio, so every card brings its own playback
+device ("SAMSUNG (NVIDIA High Definition Audio)"). The device list keeps the choice by its name without the driver part
+in brackets (`SAMSUNG`), so the same TV is found again behind the next card, whatever Windows' default is. When it isn't
+connected (a card without HDMI audio, or its audio driver missing) the console warns at startup and before each job,
+and the sounds play on Windows' default. A sound that can't play is a console warning, never a job failure.
+
+To try the sounds outside the app, write them as WAV files:
+
+```powershell
+$env:GPUBENCHRUNNER_SOUND_SAMPLES = "$PWD\artifacts\sound-samples"; dotnet test tests/GpuBenchRunner.Core.Tests --filter SoundSampleExport
+```
 
 ### Inventory sheet
 

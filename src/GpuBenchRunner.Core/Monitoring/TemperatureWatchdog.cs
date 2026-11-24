@@ -26,6 +26,9 @@ public enum TemperatureLevel
 /// </summary>
 public sealed record TemperatureEvent(float? Celsius, TemperatureLevel Level, string? GpuLabel = null, int GpuCount = 0) : JobEvent;
 
+/// <summary>A job's GPU went above the warning temperature: reported once per job, with the console warning.</summary>
+public sealed record TemperatureWarningEvent(float Celsius) : JobEvent;
+
 /// <summary>
 /// Polls the GPU temperatures every <c>pollSeconds</c> and reports the hottest GPU's. Above <c>warnTemperatureC</c> the
 /// UI shows a warning; above <c>maxTemperatureC</c> it calls the abort handler of the running job (once per job). With
@@ -85,6 +88,7 @@ public sealed class TemperatureWatchdog(ITemperatureSource source, WatchdogConfi
         {
             _warnedThisJob = true;
             Log(ConsoleLevel.Warning, $"{Describe(hottest!, readings.Count)} at {celsius:0} °C is above {config.WarnTemperatureC} °C. The job continues; it aborts above {config.MaxTemperatureC} °C.");
+            events?.Report(new TemperatureWarningEvent(celsius!.Value));
         }
 
         return level;

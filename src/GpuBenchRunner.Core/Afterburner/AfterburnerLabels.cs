@@ -17,6 +17,14 @@ public sealed record AfterburnerGpu(string Model, string MemoryType)
             .Select(x => new AfterburnerGpu(GpuZDump.SuggestModel(x.card.Name), x.card.MemoryType))
             .ToList();
 
+    /// <summary>
+    /// The same GPUs named <paramref name="model"/> (the Relabel button: the form's model, e.g. from the sheet, when GPU-Z
+    /// only knows a series such as "HD 6800 Series"). Every GPU gets it, since an SLI pair or a dual-GPU card is one
+    /// model; the memory types stay GPU-Z's.
+    /// </summary>
+    public static IReadOnlyList<AfterburnerGpu> WithModel(IReadOnlyList<AfterburnerGpu> gpus, string model) =>
+        gpus.Select(gpu => gpu with { Model = model.Trim() }).ToList();
+
     /// <summary>"1:0:0" → 1_000_000; unreadable locations sort last, in GPU-Z's order.</summary>
     private static long LocationKey(string location)
     {
