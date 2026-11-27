@@ -8,8 +8,10 @@ public interface ISteamProcess
 {
     bool IsRunning();
 
-    /// <summary>True once Steam has signed its account in (online or offline) and games can reach it.</summary>
-    bool IsSignedIn();
+    /// <summary>
+    /// True once the running Steam has registered itself for games to reach (its process ID in Steam's registry key).
+    /// </summary>
+    bool IsReady();
 
     /// <summary>Asks Steam to exit (<c>steam.exe -shutdown</c>); returns at once.</summary>
     void Shutdown(string steamExe);
@@ -24,13 +26,13 @@ public sealed class SteamProcess : ISteamProcess
     public bool IsRunning() => Process.GetProcessesByName("steam").Length > 0;
 
     /// <summary>
-    /// Steam writes its process ID and signed-in account to <c>HKCU\Software\Valve\Steam\ActiveProcess</c>
-    /// (<c>pid</c>, <c>ActiveUser</c>); the account is 0 until it has signed in.
+    /// Steam writes its process ID to <c>HKCU\Software\Valve\Steam\ActiveProcess</c> (<c>pid</c>). Its
+    /// <c>ActiveUser</c> is no use here: it stays 0 in offline mode (checked on the bench).
     /// </summary>
-    public bool IsSignedIn()
+    public bool IsReady()
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess");
-        if (key?.GetValue("ActiveUser") is not int user || user == 0 || key.GetValue("pid") is not int pid || pid == 0)
+        if (key?.GetValue("pid") is not int pid || pid == 0)
             return false;
         try
         {
@@ -83,7 +85,13 @@ public sealed class SteamClient(string steamExe, string backupDir, ISteamProcess
 
     public TimeSpan ExitTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    public TimeSpan SignInTimeout { get; init; } = TimeSpan.FromSeconds(120);
+    public TimeSpan ReadyTimeout { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// Time a Steam the runner just started gets to finish starting after it registered itself, before a game asks for
+    /// it (too early, the game stops at "cannot be started while Steam is not running").
+    /// </summary>
+    public TimeSpan StartSettle { get; init; } = TimeSpan.FromSeconds(15);
 
     public string SteamDir => Path.GetDirectoryName(steamExe) ?? string.Empty;
 
@@ -113,14 +121,23 @@ public sealed class SteamClient(string steamExe, string backupDir, ISteamProcess
             progress?.Invoke("Steam set to offline mode.");
         }
 
+        var started = false;
         if (!_process.IsRunning())
         {
             progress?.Invoke("Starting Steam in the tray.");
             _process.StartSilent(steamExe);
+            started = true;
         }
 
-        if (!await WaitAsync(_process.IsSignedIn, SignInTimeout, cancellationToken).ConfigureAwait(false))
-            throw new TimeoutException($"Steam did not sign in within {SignInTimeout.TotalSeconds:0} s.");
+        if (!_process.IsReady())
+        {
+            progress?.Invoke("Waiting for Steam to start.");
+            if (!await WaitAsync(_process.IsReady, ReadyTimeout, cancellationToken).ConfigureAwait(false))
+                throw new TimeoutException($"Steam did not start within {ReadyTimeout.TotalSeconds:0} s.");
+        }
+
+        if (started && StartSettle > TimeSpan.Zero)
+            await Task.Delay(StartSettle, cancellationToken).ConfigureAwait(false);
 
         return outcome;
     }
