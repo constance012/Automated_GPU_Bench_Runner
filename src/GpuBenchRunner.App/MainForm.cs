@@ -78,6 +78,7 @@ internal sealed partial class MainForm : Form
     private LibreHardwareMonitorSource? _temperatureSource;
     private TemperatureWatchdog? _watchdog;
     private JobRunner? _runner;
+    private DimmerPause? _dimmerPause;
     private bool _closeAfterJob;
 
     public MainForm()
@@ -571,6 +572,7 @@ internal sealed partial class MainForm : Form
         _temperatureSource?.Dispose();
         _account?.Dispose();
         StopSounds();
+        RestoreScreenDimmers();
     }
 
     // ---------------------------------------------------------------- config
@@ -1518,6 +1520,7 @@ internal sealed partial class MainForm : Form
         var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events);
         _runner = runner;
         SetRunning(true);
+        PauseScreenDimmers();
         _watchdog?.SetJob(runner.Abort);
 
         try
@@ -1554,12 +1557,42 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
+            RestoreScreenDimmers();
             _watchdog?.SetJob(null);
             _runner = null;
             SetRunning(false);
             if (_closeAfterJob)
                 Close();
         }
+    }
+
+    /// <summary>
+    /// Hides a screen dimmer's overlay (Dimmer) for the job: the screenshots and pixel checks copy the screen, so they
+    /// would come out dark. Shown again when the job ends, however it ends, or when the runner closes.
+    /// </summary>
+    private void PauseScreenDimmers()
+    {
+        try
+        {
+            _dimmerPause = ScreenDimmers.Pause();
+            if (_dimmerPause.Windows.Count > 0)
+                _console.Write(ConsoleLevel.Info, "app",
+                    $"Paused {string.Join(", ", _dimmerPause.Programs)}'s screen dimming for the job, so screenshots aren't darkened; it comes back when the job ends.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not pause the screen dimmer: {ex.Message}. Screenshots may come out dark.");
+        }
+    }
+
+    private void RestoreScreenDimmers()
+    {
+        if (_dimmerPause is not { } pause)
+            return;
+        _dimmerPause = null;
+        pause.Dispose();
+        if (pause.Windows.Count > 0 && !IsDisposed)
+            _console.Write(ConsoleLevel.Info, "app", $"{string.Join(", ", pause.Programs)}'s screen dimming is back.");
     }
 
     private IBenchmarkStep CreateStep(StepConfig config) => config.Id switch
