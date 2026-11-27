@@ -106,26 +106,13 @@ public sealed record GamePreset(string Name, IReadOnlyList<GraphicsValue> Values
         new(name.Trim(), settings.Where(v => !IsDisplayValue(v.Name)).ToList());
 }
 
-/// <summary>The resolutions the Game step row offers; 1920x1080 by default.</summary>
+/// <summary>The Game step's resolution (one of <see cref="Config.Resolutions"/>) as the games store it.</summary>
 public static class GameResolutions
 {
-    public const string Default = "1920x1080";
-
-    public static IReadOnlyList<string> All { get; } = ["1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160"];
-
-    /// <summary>"1920x1080" → (1920, 1080); throws on anything else.</summary>
-    public static (int Width, int Height) Parse(string text)
-    {
-        var parts = text.Trim().ToLowerInvariant().Split('x');
-        if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h) && w > 0 && h > 0)
-            return (w, h);
-        throw new FormatException($"'{text}' is not a resolution such as {Default}.");
-    }
-
     /// <summary>The fullscreen size values all three games read at start.</summary>
     public static IReadOnlyList<GraphicsValue> Values(string resolution)
     {
-        var (w, h) = Parse(resolution);
+        var (w, h) = Config.Resolutions.Parse(resolution);
         return [GraphicsValue.FromDWord("FullscreenWidth", w), GraphicsValue.FromDWord("FullscreenHeight", h)];
     }
 }
