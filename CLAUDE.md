@@ -225,7 +225,10 @@ comments/trailing commas are allowed. `steps` is an ordered list (order = run or
 
 `WindowFinder` enumerates visible top-level windows and matches titles via `WindowTitleMatcher`
 (`Contains`/`Equals`/`Regex`, case-insensitive). `WindowCapture` restores the window, forces it to the foreground
-(`SetForegroundWindow`, falling back to `AttachThreadInput`), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
+and checks it (`BringToFront`, up to 6 tries in ~2.5 s: `SetForegroundWindow`, then `AttachThreadInput`, then an Alt
+tap that lifts the focus lock plus a topmost/not-topmost raise; done when `IsInFront`: it has the focus and
+`WindowFromPoint` at its centre and near each corner is the window itself; `StepContext.BringToFront` warns once
+when it fails; Heaven's results check re-focuses Heaven before each look, since a covered dialog is never seen), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
 resize border), clips to the monitor's work area (`ClipToWorkArea`: no taskbar or off-screen strip for
 screen-sized windows), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must
 run windowed and unobscured; a borderless window the size of the screen (e.g. FurMark `--title-bar 0`) captures a
