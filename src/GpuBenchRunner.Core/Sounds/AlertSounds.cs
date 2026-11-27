@@ -17,6 +17,9 @@ public enum AlertSound
 
     /// <summary>The results were written to the inventory sheet.</summary>
     SheetWritten,
+
+    /// <summary>The Game step's game has opened: time for the operator to run its benchmark.</summary>
+    GameReady,
 }
 
 /// <summary>
@@ -75,6 +78,15 @@ public static class AlertSounds
 
         // One soft A6 bell.
         AlertSound.SheetWritten => [new(0.00, 0.80, 1760, 1760, Soft, Decay: 5)],
+
+        // G5 then D6, a fifth up, twice: a "your turn" call, unlike the three-note "done" chime.
+        AlertSound.GameReady =>
+        [
+            new(0.00, 0.30, 784.0, 784.0, Chime, Decay: 6),
+            new(0.18, 0.45, 1174.7, 1174.7, Chime, Decay: 5),
+            new(0.75, 0.30, 784.0, 784.0, Chime, Decay: 6),
+            new(0.93, 0.70, 1174.7, 1174.7, Chime, Decay: 4),
+        ],
 
         _ => throw new ArgumentOutOfRangeException(nameof(sound), sound, null),
     };
