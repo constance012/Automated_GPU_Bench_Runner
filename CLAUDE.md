@@ -281,7 +281,7 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   (`HeavenSettings`; DirectX 9 forces `TESSELLATION_DISABLED`). Heaven and the Game step share `Config.Resolutions`
   (16:9 from 640x360 to 3840x2160; the small ones are for legacy cards that struggle at 1080p). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
   (PostMessage also works), 26 scenes ≈ 4.5 min. `HeavenResults` finds the results dialog by its frame (light edge,
-  dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre; the PNG is the dialog + 15 px
+  dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre, at 1.0, then 1.05–1.2, then 0.95–0.3 of those colours (the hue holds, the brightness varies: a 1440p PC behind a Parsec virtual display drew it at ~45 %, band (10,16,21), panel (21,33,40)); the PNG is the dialog + 15 px
   margin, extended up to the top of the 3D view (client area; `cropTop` option) to include the Afterburner overlay.
 - Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. It reads the "GPU Core" temperature of every
   GPU except integrated ones (`GpuReadings.Watched`: the iGPU names come from the GPU-Z dump; without a dump Intel GPUs
