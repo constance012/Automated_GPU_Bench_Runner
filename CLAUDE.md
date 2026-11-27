@@ -272,9 +272,11 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   staging output. Test OCCT changes with short runs and low VRAM %.
 - Heaven 4.0: `Heaven.exe` (cwd `bin`, `__COMPAT_LAYER=HighDpiAware` so Windows doesn't stretch its 1920x1080 window
   on a scaled display; `StepProcess.HighDpiAwareLayer`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
-  step's `args` (1920x1080 windowed `-video_mode 6`, no AA/stereo/multi-monitor), `-video_app` and the
-  `QUALITY_*`/`TESSELLATION_*` extern defines from the form (`HeavenSettings`; DirectX 9 forces
-  `TESSELLATION_DISABLED`). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
+  step's `args` (windowed, no AA/stereo/multi-monitor), then from the form `-video_mode` (`HeavenSettings.VideoModeArgs`:
+  the launcher's 16:9 modes 0–7 = 640x360…2560x1440, any other size `-video_mode -1 -video_width W -video_height H`;
+  `resolution` option, 1920x1080 by default), `-video_app` and the `QUALITY_*`/`TESSELLATION_*` extern defines
+  (`HeavenSettings`; DirectX 9 forces `TESSELLATION_DISABLED`). Heaven and the Game step share `Config.Resolutions`
+  (16:9 from 640x360 to 3840x2160; the small ones are for legacy cards that struggle at 1080p). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
   (PostMessage also works), 26 scenes ≈ 4.5 min. `HeavenResults` finds the results dialog by its frame (light edge,
   dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre; the PNG is the dialog + 15 px
   margin, extended up to the top of the 3D view (client area; `cropTop` option) to include the Afterburner overlay.
