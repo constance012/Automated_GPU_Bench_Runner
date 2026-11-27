@@ -50,6 +50,16 @@ internal static class NativeMethods
     internal const byte VK_MENU = 0x12;
     internal const uint KEYEVENTF_KEYUP = 0x0002;
 
+    internal const int GWL_EXSTYLE = -20;
+    internal const int WS_EX_TOPMOST = 0x0008;
+    internal const int WS_EX_TRANSPARENT = 0x0020;
+    internal const int WS_EX_LAYERED = 0x0008_0000;
+    internal const int SW_HIDE = 0;
+    internal const int SW_SHOWNA = 8;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    internal static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
     [DllImport("user32.dll")]
     internal static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
 
