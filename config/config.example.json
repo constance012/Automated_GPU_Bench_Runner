@@ -68,6 +68,25 @@
       "subfolderTemplate": "{model}",
       "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_Stock_Performance",
       "caseStyle": "AsTyped"
+    },
+    {
+      "id": "game",
+      "displayName": "Game benchmark",
+      "enabled": false,
+      // A failed game run (no screenshot, a crash) fails this step only: the other steps' screenshots are still saved.
+      "optional": true,
+      // Steam's exe; empty = found from Steam's registry key. The runner puts Steam in offline mode and starts the game
+      // straight into the game (no launcher); game, preset and resolution are picked on the form.
+      "exePath": "",
+      "options": { "game": "RotTR", "preset": "", "resolution": "1920x1080" },
+      // How long the operator has to run the benchmark, take the Afterburner screenshot and quit the game.
+      "durationSeconds": 900,
+      "windowTimeoutSeconds": 120,
+      // The master folder: each game has its folder in it (RotTR Benchmark\Galax\...).
+      "localFolder": "D:\\GpuBench",
+      "subfolderTemplate": "{game} Benchmark\\{brand}",
+      "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_{game}_Benchmark_{preset}",
+      "caseStyle": "AsTyped"
     }
   ],
   "watchdog": {
