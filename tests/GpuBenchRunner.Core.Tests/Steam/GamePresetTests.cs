@@ -1,3 +1,4 @@
+using GpuBenchRunner.Core.Config;
 using GpuBenchRunner.Core.Steam;
 
 namespace GpuBenchRunner.Core.Tests.Steam;
@@ -46,14 +47,21 @@ public sealed class GamePresetTests : IDisposable
     [InlineData("0x1080")]
     [InlineData("wide")]
     public void Anything_else_is_not_a_resolution(string text) =>
-        Assert.Throws<FormatException>(() => GameResolutions.Parse(text));
+        Assert.Throws<FormatException>(() => Resolutions.Parse(text));
 
     [Fact]
-    public void The_resolution_list_has_1920x1080_as_its_default()
+    public void The_resolution_list_is_16_by_9_from_640x360_with_1920x1080_as_its_default()
     {
-        Assert.Contains(GameResolutions.Default, GameResolutions.All);
-        Assert.Equal("1920x1080", GameResolutions.Default);
-        Assert.All(GameResolutions.All, r => GameResolutions.Parse(r));
+        Assert.Equal(["640x360", "960x540", "1024x576", "1280x720", "1366x768", "1600x900", "1920x1080", "2560x1440", "3840x2160"], Resolutions.All);
+        Assert.Equal("1920x1080", Resolutions.Default);
+        Assert.All(Resolutions.All, r =>
+        {
+            var (w, h) = Resolutions.Parse(r);
+            Assert.InRange(w / (double)h, 16 / 9.0 - 0.01, 16 / 9.0 + 0.01); // 1366x768 is 16:9 give or take
+
+        });
+        Assert.Equal(Resolutions.All.ToList().IndexOf("1920x1080"), Resolutions.IndexOf("800x600"));
+        Assert.Equal(1, Resolutions.IndexOf(" 960X540 "));
     }
 
     [Fact]

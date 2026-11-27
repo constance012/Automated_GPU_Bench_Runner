@@ -17,19 +17,41 @@ public sealed class M2SettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("DirectX 11", "Ultra", "Extreme", "-video_app direct3d11 -extern_define \",RELEASE,LANGUAGE_EN,QUALITY_ULTRA,TESSELLATION_EXTREME\"")]
-    [InlineData("OpenGL", "low", "moderate", "-video_app opengl -extern_define \",RELEASE,LANGUAGE_EN,QUALITY_LOW,TESSELLATION_MODERATE\"")]
-    [InlineData("DirectX 9", "High", "Extreme", "-video_app direct3d9 -extern_define \",RELEASE,LANGUAGE_EN,QUALITY_HIGH,TESSELLATION_DISABLED\"")]
+    [InlineData("DirectX 11", "Ultra", "Extreme", "-video_mode 6 -video_app direct3d11 -extern_define \",RELEASE,LANGUAGE_EN,QUALITY_ULTRA,TESSELLATION_EXTREME\"")]
+    [InlineData("OpenGL", "low", "moderate", "-video_mode 6 -video_app opengl -extern_define \",RELEASE,LANGUAGE_EN,QUALITY_LOW,TESSELLATION_MODERATE\"")]
+    [InlineData("DirectX 9", "High", "Extreme", "-video_mode 6 -video_app direct3d9 -extern_define \",RELEASE,LANGUAGE_EN,QUALITY_HIGH,TESSELLATION_DISABLED\"")]
     public void Heaven_settings_become_launcher_arguments(string api, string quality, string tessellation, string expected)
     {
         Assert.Equal(expected, HeavenSettings.BuildArgs(api, quality, tessellation));
     }
+
+    // The launcher's numbered 16:9 modes; other sizes go as a custom one.
+    [Theory]
+    [InlineData("640x360", "-video_mode 0")]
+    [InlineData("960x540", "-video_mode 1")]
+    [InlineData("1024x576", "-video_mode 2")]
+    [InlineData("1280x720", "-video_mode 3")]
+    [InlineData("1366x768", "-video_mode 4")]
+    [InlineData("1600x900", "-video_mode 5")]
+    [InlineData("1920x1080", "-video_mode 6")]
+    [InlineData("2560x1440", "-video_mode 7")]
+    [InlineData("3840x2160", "-video_mode -1 -video_width 3840 -video_height 2160")]
+    public void Heaven_resolutions_become_its_video_mode(string resolution, string expected)
+    {
+        Assert.Equal(expected, HeavenSettings.VideoModeArgs(resolution));
+        Assert.StartsWith(expected + " -video_app", HeavenSettings.BuildArgs("DirectX 11", "Ultra", "Extreme", resolution));
+    }
+
+    [Fact]
+    public void Every_offered_resolution_works_for_Heaven() =>
+        Assert.All(Resolutions.All, r => HeavenSettings.VideoModeArgs(r));
 
     [Fact]
     public void Unknown_Heaven_setting_is_rejected()
     {
         var ex = Assert.Throws<ArgumentException>(() => HeavenSettings.BuildArgs("Vulkan", "Ultra", "Extreme"));
         Assert.Contains("DirectX 11", ex.Message);
+        Assert.Throws<ArgumentException>(() => HeavenSettings.BuildArgs("DirectX 11", "Ultra", "Extreme", "big"));
     }
 
     [Fact]
@@ -50,7 +72,8 @@ public sealed class M2SettingsTests : IDisposable
         Assert.Equal("DirectX 11", heaven.GetOption(HeavenSettings.ApiKey, "?"));
         Assert.Equal("Ultra", heaven.GetOption(HeavenSettings.QualityKey, "?"));
         Assert.Equal("Extreme", heaven.GetOption(HeavenSettings.TessellationKey, "?"));
-        Assert.Contains("-video_mode 6", heaven.Args);
+        Assert.Equal("1920x1080", heaven.GetOption(HeavenSettings.ResolutionKey, "?"));
+        Assert.DoesNotContain("-video_mode", heaven.Args); // added from the resolution option
 
         var occt = config.GetStep("occt")!;
         Assert.Equal("100", occt.GetOption("memoryPercent", "?"));
