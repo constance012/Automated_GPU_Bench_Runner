@@ -234,6 +234,11 @@ screen-sized windows), waits a settle delay, then `CopyFromScreen`. It captures 
 run windowed and unobscured; a borderless window the size of the screen (e.g. FurMark `--title-bar 0`) captures a
 stale frame, so don't use that. An existing file is deleted before saving so the extension is always lowercase `.png`
 (Windows keeps the old name's case on overwrite). Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
+Screen dimmers (Dimmer 2.0.1: a WPF window per monitor, extended style layered + transparent + topmost = 0x80028, 56 %
+leaves 44 % brightness) darken every `CopyFromScreen`: `ScreenDimmers.IsDimmingOverlay` (those three styles, covering
+≥ 90 % of its monitor, another process) finds them and the form hides them (`SW_HIDE`) for the whole job
+(`DimmerPause`, shown again with `SW_SHOWNA` in the job's `finally` and on close); hiding them only per capture would
+flicker every 2 s during Heaven. Checked on this PC: Dimmer doesn't re-show them by itself.
 
 ## Benchmark specifics (from the spec)
 
