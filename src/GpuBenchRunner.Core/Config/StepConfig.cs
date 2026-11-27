@@ -10,10 +10,10 @@ public enum WindowMatchMode
     Regex,
 }
 
-/// <summary>Settings for one benchmark step (GPU-Z, FurMark 2, OCCT, Heaven).</summary>
+/// <summary>Settings for one benchmark step (GPU-Z, FurMark 2, OCCT, Heaven, the Steam game).</summary>
 public sealed class StepConfig
 {
-    /// <summary>Stable id used by code: "gpuz", "furmark", "occt", "heaven".</summary>
+    /// <summary>Stable id used by code: "gpuz", "furmark", "occt", "heaven", "game".</summary>
     public string Id { get; set; } = string.Empty;
 
     public string DisplayName { get; set; } = string.Empty;
@@ -75,12 +75,26 @@ public sealed class StepConfig
         return Path.Combine(LocalFolder, BuildRelativeOutputPath(card));
     }
 
-    /// <summary><c>Subfolder\FileName.png</c> (or just the file name without a subfolder template).</summary>
+    /// <summary>
+    /// <c>Subfolder\FileName.png</c> (or just the file name without a subfolder template). A subfolder template may
+    /// hold several levels (<c>{game} Benchmark\{brand}</c>), each built on its own; <c>{game}</c> and
+    /// <c>{preset}</c> come from <see cref="Options"/>.
+    /// </summary>
     public string BuildRelativeOutputPath(CardInfo card)
     {
-        var fileName = FileNameBuilder.BuildFileName(FileNameTemplate, card, CaseStyle);
-        return string.IsNullOrWhiteSpace(SubfolderTemplate)
-            ? fileName
-            : Path.Combine(FileNameBuilder.BuildFolderName(SubfolderTemplate, card), fileName);
+        var values = FileNameBuilder.StepTokens.ToDictionary(t => t, t => GetOption(t, string.Empty), StringComparer.OrdinalIgnoreCase);
+        var fileName = FileNameBuilder.BuildFileName(FileNameTemplate, card, CaseStyle, values);
+        if (string.IsNullOrWhiteSpace(SubfolderTemplate))
+            return fileName;
+
+        var folders = SubfolderTemplate.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(level => FileNameBuilder.BuildFolderName(level, card, values));
+        return Path.Combine([.. folders, fileName]);
     }
+
+    /// <summary>
+    /// The Game step only: a failure there (no screenshot, the game crashed) fails that step but not the job, so the
+    /// other steps' screenshots are still saved. A watchdog abort or Cancel still stops the whole job.
+    /// </summary>
+    public bool Optional { get; set; }
 }

@@ -11,7 +11,8 @@ namespace GpuBenchRunner.Core.Naming;
 /// Rules:
 /// <list type="bullet">
 /// <item>Tokens <c>{brand}</c>, <c>{model}</c>, <c>{variant}</c>, <c>{suffix}</c> (case-insensitive) are replaced
-/// with the card's values. Any other token is an error.</item>
+/// with the card's values; <c>{game}</c> and <c>{preset}</c> with the step's own (the Game step's game and graphics
+/// preset), blank for other steps. Any other token is an error.</item>
 /// <item>The result is split into words. Letters, digits, '.' and '+' belong to a word; every other character
 /// (space, '_', '-', '/', parentheses, ...) separates words.</item>
 /// <item>Empty words are dropped, so a blank token leaves no stray '_'. Leading/trailing dots are trimmed.</item>
@@ -22,7 +23,10 @@ public static partial class FileNameBuilder
 {
     public const string Extension = ".png";
 
-    public static IReadOnlyList<string> KnownTokens { get; } = ["brand", "model", "variant", "suffix"];
+    public static IReadOnlyList<string> KnownTokens { get; } = ["brand", "model", "variant", "suffix", "game", "preset"];
+
+    /// <summary>The tokens a step fills itself rather than the card (the Game step's options).</summary>
+    public static IReadOnlyList<string> StepTokens { get; } = ["game", "preset"];
 
     [GeneratedRegex(@"\{([^{}]*)\}")]
     private static partial Regex TokenRegex();
@@ -49,9 +53,9 @@ public static partial class FileNameBuilder
     }
 
     /// <summary>Builds the file name without extension.</summary>
-    public static string BuildBaseName(string template, CardInfo card, CaseStyle style)
+    public static string BuildBaseName(string template, CardInfo card, CaseStyle style, IReadOnlyDictionary<string, string>? stepValues = null)
     {
-        var words = SplitWords(Fill(template, card));
+        var words = SplitWords(Fill(template, card, stepValues));
         if (words.Count == 0)
             throw new FileNameTemplateException($"Template '{template}' produced an empty file name for {card}.");
 
@@ -59,8 +63,8 @@ public static partial class FileNameBuilder
     }
 
     /// <summary>Builds the file name including the <c>.png</c> extension.</summary>
-    public static string BuildFileName(string template, CardInfo card, CaseStyle style) =>
-        BuildBaseName(template, card, style) + Extension;
+    public static string BuildFileName(string template, CardInfo card, CaseStyle style, IReadOnlyDictionary<string, string>? stepValues = null) =>
+        BuildBaseName(template, card, style, stepValues) + Extension;
 
     /// <summary>Builds the full output path inside <paramref name="folder"/>.</summary>
     public static string BuildPath(string folder, string template, CardInfo card, CaseStyle style)
@@ -75,9 +79,9 @@ public static partial class FileNameBuilder
     /// words keep their spaces and case; characters Windows forbids in names become spaces, runs of spaces
     /// collapse, and leading/trailing spaces and dots are trimmed.
     /// </summary>
-    public static string BuildFolderName(string template, CardInfo card)
+    public static string BuildFolderName(string template, CardInfo card, IReadOnlyDictionary<string, string>? stepValues = null)
     {
-        var filled = Fill(template, card);
+        var filled = Fill(template, card, stepValues);
         var invalid = Path.GetInvalidFileNameChars();
         var cleaned = new string(filled.Select(c => invalid.Contains(c) ? ' ' : c).ToArray());
         var name = string.Join(' ', cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim(' ', '.');
@@ -87,7 +91,7 @@ public static partial class FileNameBuilder
         return name;
     }
 
-    private static string Fill(string template, CardInfo card)
+    private static string Fill(string template, CardInfo card, IReadOnlyDictionary<string, string>? stepValues = null)
     {
         ArgumentNullException.ThrowIfNull(card);
         Validate(template);
@@ -98,6 +102,7 @@ public static partial class FileNameBuilder
             "model" => card.Model ?? string.Empty,
             "variant" => card.Variant ?? string.Empty,
             "suffix" => card.Suffix ?? string.Empty,
+            var name when stepValues is not null && stepValues.TryGetValue(name, out var value) => value ?? string.Empty,
             _ => string.Empty, // unreachable: Validate rejects unknown tokens
         });
     }
