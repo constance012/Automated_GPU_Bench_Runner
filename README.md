@@ -279,10 +279,13 @@ exists is overwritten, always with a lowercase `.png`.
 ## Capture
 
 The process is per-monitor DPI aware (PerMonitorV2). A capture restores the window, brings it to the front
-(`SetForegroundWindow`, with an `AttachThreadInput` fallback), reads its visible bounds with
+and checks that nothing covers it (retrying harder for about 2.5 s; a window that stays covered is a console
+warning), reads its visible bounds with
 `DWMWA_EXTENDED_FRAME_BOUNDS`, clips them to the monitor's usable area (so a screen-sized FurMark or Heaven
 window never captures the taskbar or an off-screen strip), waits 300 ms to settle, then `CopyFromScreen`s it to
-PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
+PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame. Every pixel check works
+the same way, so a window that lost the focus during a run (a click on the runner's form to stop a sound, a pop-up)
+is brought back before it is read: Heaven's results check, which looks every 2 s, re-focuses Heaven first.
 
 Scaled displays (e.g. a 1080p TV at 150%) work: FurMark and GPU-Z are DPI aware already; Heaven is started with
 Windows' `HighDpiAware` compatibility layer so its window keeps its resolution (1920x1080 by default) instead of being stretched; OCCT keeps the
