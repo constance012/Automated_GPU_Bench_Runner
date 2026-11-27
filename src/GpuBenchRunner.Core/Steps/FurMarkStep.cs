@@ -83,7 +83,7 @@ public sealed partial class FurMarkStep : IBenchmarkStep
         context.ThrowIfCrashed();
         var window = context.MainWindow;
         DpiAwareness.EnsurePerMonitorV2();
-        WindowCapture.BringToFront(window);
+        context.BringToFront(window);
         await Task.Delay(WindowCapture.DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
 
         using var frame = WindowCapture.CaptureBitmap(window, out var screen);

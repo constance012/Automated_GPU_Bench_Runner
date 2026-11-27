@@ -71,6 +71,14 @@ public sealed class HeavenStep : IBenchmarkStep
         {
             await context.WaitWatchingAsync(PollInterval, cancellationToken).ConfigureAwait(false);
 
+            // The check reads the screen: a window on top (the runner's form after a click, a pop-up) would hide the
+            // results dialog until the time limit, so Heaven is brought back to the front first.
+            if (!WindowCapture.IsInFront(context.MainWindow))
+            {
+                context.BringToFront();
+                await Task.Delay(WindowCapture.DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
+            }
+
             using (var frame = WindowCapture.CaptureBitmap(context.MainWindow))
                 _dialog = HeavenResults.FindDialog(frame);
 
@@ -88,7 +96,7 @@ public sealed class HeavenStep : IBenchmarkStep
     public async Task<string> CaptureAsync(StepContext context, CancellationToken cancellationToken)
     {
         context.ThrowIfCrashed();
-        WindowCapture.BringToFront(context.MainWindow);
+        context.BringToFront();
         await Task.Delay(WindowCapture.DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
 
         using var frame = WindowCapture.CaptureBitmap(context.MainWindow, out var screenBounds);
