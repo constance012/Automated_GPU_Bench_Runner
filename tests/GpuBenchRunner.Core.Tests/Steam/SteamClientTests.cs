@@ -41,7 +41,7 @@ public sealed class SteamClientTests : IDisposable
     {
         var offline = SteamLoginUsers.SetOffline(Online);
         File.WriteAllText(LoginUsers, offline);
-        var steam = new FakeSteam { Running = true, SignedIn = true };
+        var steam = new FakeSteam { Running = true, Ready = true };
 
         var outcome = await Client(steam).EnsureOfflineAsync(null, CancellationToken.None);
 
@@ -82,34 +82,64 @@ public sealed class SteamClientTests : IDisposable
         Assert.Contains("sign in to Steam once", error.Message);
     }
 
-    private SteamClient Client(FakeSteam steam) => new(SteamExe, DataDir, steam);
+    [Fact]
+    public async Task An_offline_Steam_that_runs_is_ready_without_a_signed_in_account()
+    {
+        // In offline mode Steam leaves ActiveUser at 0: only its registered process counts.
+        File.WriteAllText(LoginUsers, SteamLoginUsers.SetOffline(Online));
+        var steam = new FakeSteam { Running = true, ReadyAfterChecks = 3 };
+        var progress = new List<string>();
+
+        await Client(steam).EnsureOfflineAsync(progress.Add, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(steam.Calls);
+        Assert.Equal(["Waiting for Steam to start."], progress);
+    }
+
+    [Fact]
+    public async Task A_Steam_that_never_starts_times_out_with_a_message()
+    {
+        File.WriteAllText(LoginUsers, SteamLoginUsers.SetOffline(Online));
+        var steam = new FakeSteam { Running = true, ReadyAfterChecks = int.MaxValue };
+        var client = new SteamClient(SteamExe, DataDir, steam) { ReadyTimeout = TimeSpan.FromMilliseconds(600) };
+
+        var error = await Assert.ThrowsAsync<TimeoutException>(() => client.EnsureOfflineAsync(null, CancellationToken.None));
+        Assert.Contains("Steam did not start", error.Message);
+    }
+
+    private SteamClient Client(FakeSteam steam) => new(SteamExe, DataDir, steam) { StartSettle = TimeSpan.Zero };
 
     /// <summary>Exits at once when asked, signs in at once when started.</summary>
     private sealed class FakeSteam : ISteamProcess
     {
         public bool Running { get; set; }
 
-        public bool SignedIn { get; set; }
+        public bool Ready { get; set; }
 
         public bool IgnoresShutdown { get; init; }
+
+        /// <summary>Becomes ready by itself after this many checks (Steam registering itself a little later).</summary>
+        public int ReadyAfterChecks { get; init; }
+
+        private int _checks;
 
         public List<string> Calls { get; } = [];
 
         public bool IsRunning() => Running;
 
-        public bool IsSignedIn() => SignedIn;
+        public bool IsReady() => Ready || (ReadyAfterChecks > 0 && ++_checks >= ReadyAfterChecks);
 
         public void Shutdown(string steamExe)
         {
             Calls.Add("shutdown");
             if (!IgnoresShutdown)
-                Running = SignedIn = false;
+                Running = Ready = false;
         }
 
         public void StartSilent(string steamExe)
         {
             Calls.Add("start");
-            Running = SignedIn = true;
+            Running = Ready = true;
         }
     }
 }
