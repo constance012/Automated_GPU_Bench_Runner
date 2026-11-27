@@ -318,6 +318,9 @@ internal sealed partial class MainForm : Form
         var api = OptionBox(HeavenSettings.Apis, heaven.GetOption(HeavenSettings.ApiKey, HeavenSettings.DefaultApi));
         var quality = OptionBox(HeavenSettings.Qualities, heaven.GetOption(HeavenSettings.QualityKey, HeavenSettings.DefaultQuality));
         var tessellation = OptionBox(HeavenSettings.Tessellations, heaven.GetOption(HeavenSettings.TessellationKey, HeavenSettings.DefaultTessellation));
+        var resolution = OptionBox(Resolutions.All, heaven.GetOption(HeavenSettings.ResolutionKey, Resolutions.Default));
+        resolution.SelectedIndex = Resolutions.IndexOf(heaven.GetOption(HeavenSettings.ResolutionKey, Resolutions.Default)); // unknown → 1920x1080
+        _toolTip.SetToolTip(resolution, "Heaven's window size; a smaller one for legacy cards that don't run well at 1080p");
 
         void UpdateTessellation() => tessellation.Enabled = HeavenSettings.SupportsTessellation(api.Text);
         UpdateTessellation();
@@ -340,6 +343,7 @@ internal sealed partial class MainForm : Form
         api.SelectedIndexChanged += (_, _) => { UpdateTessellation(); Save(HeavenSettings.ApiKey, api); };
         quality.SelectedIndexChanged += (_, _) => Save(HeavenSettings.QualityKey, quality);
         tessellation.SelectedIndexChanged += (_, _) => Save(HeavenSettings.TessellationKey, tessellation);
+        resolution.SelectedIndexChanged += (_, _) => Save(HeavenSettings.ResolutionKey, resolution);
 
         var panel = OptionsPanel();
         panel.Controls.AddRange(
@@ -347,7 +351,8 @@ internal sealed partial class MainForm : Form
             OptionLabel("Heaven API"), api,
             OptionLabel("Quality"), quality,
             OptionLabel("Tessellation"), tessellation,
-            new Label { Text = "Set per GPU. 1920x1080 windowed, no AA, stereo 3D or multi-monitor.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 0) },
+            OptionLabel("Resolution"), resolution,
+            new Label { Text = "Set per GPU. Windowed, no AA, stereo 3D or multi-monitor.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 0) },
         ]);
         return panel;
 

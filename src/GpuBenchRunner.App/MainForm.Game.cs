@@ -47,9 +47,8 @@ internal sealed partial class MainForm
             _console.Write(ConsoleLevel.Error, "game", $"Could not read {GamePresetStore.FileName}: {ex.Message}");
         }
 
-        _resolutionBox.Items.AddRange([.. GameResolutions.All]);
-        var resolution = game.GetOption(ResolutionKey, GameResolutions.Default);
-        _resolutionBox.SelectedIndex = Math.Max(0, GameResolutions.All.ToList().FindIndex(r => r.Equals(resolution, StringComparison.OrdinalIgnoreCase)));
+        _resolutionBox.Items.AddRange([.. Resolutions.All]);
+        _resolutionBox.SelectedIndex = Resolutions.IndexOf(game.GetOption(ResolutionKey, Resolutions.Default));
 
         FillGames();
         _gameBox.SelectedIndexChanged += (_, _) =>
@@ -238,7 +237,7 @@ internal sealed partial class MainForm
         var preset = _presets.Find(game.Id, config.GetOption(PresetKey, string.Empty))
                      ?? throw new InvalidOperationException($"{game.DisplayName} has no preset named {config.GetOption(PresetKey, "(none)")}.");
         var afterburner = AfterburnerService().FindExePath() is { } exe ? Core.Afterburner.AfterburnerService.ConfigPathFor(exe) : null;
-        return new GameStep(new GameStepSettings(game, preset, config.GetOption(ResolutionKey, GameResolutions.Default), _userDir, afterburner));
+        return new GameStep(new GameStepSettings(game, preset, config.GetOption(ResolutionKey, Resolutions.Default), _userDir, afterburner));
     }
 
     /// <summary>After a job that ran the Game step: Steam stays offline until Go Online.</summary>
