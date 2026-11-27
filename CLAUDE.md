@@ -164,8 +164,8 @@ warning breaks the build.
   Steam's exe (`SteamLibrary.FindSteamExe`, from `HKCU\Software\Valve\Steam`); games are found through
   `libraryfolders.vdf` + `appmanifest_<id>.acf` (`Vdf` parser). Launch: `SteamClient.EnsureOfflineAsync` (already
   `WantsOfflineMode` 1 → only start Steam; else `steam.exe -shutdown`, wait, `SteamLoginUsers.SetOffline` on the
-  MostRecent account, backup `loginusers.vdf.bak` in the data folder, `steam.exe -silent`, wait for
-  `ActiveProcess\ActiveUser`), then the preset (`GamePreset`, saved in `game-presets.json` by the form's Save preset
+  MostRecent account, backup `loginusers.vdf.bak` in the data folder, `steam.exe -silent`, wait for its
+  `ActiveProcess\pid` (its `ActiveUser` stays 0 offline) plus 15 s when the runner started it), then the preset (`GamePreset`, saved in `game-presets.json` by the form's Save preset
   from the game's registry key, minus resolution/window/monitor/adapter values) and the resolution drop-down's
   `FullscreenWidth`/`FullscreenHeight` are written, and the exe starts with `-nolauncher` (SotTR also
   `-nodriverwarning`) and `SteamAppId`/`SteamGameId` in its environment, which skips Steam's restart check (without
