@@ -85,8 +85,8 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
-  `HeavenStep`). `InputSender` (Capture/)
+  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), Steam and its games (`Steam/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  `HeavenStep`, `GameStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
@@ -152,12 +152,34 @@ warning breaks the build.
   (`ForJob`: passed; failed, OCCT VRAM errors included; watchdog abort = siren; Cancel = none) every
   `jobEndRepeatSeconds`/`abortRepeatSeconds` until `Acknowledge` or `repeatMinutes`. The form acknowledges on any click
   or key in it (`AcknowledgeFilter`, an `IMessageFilter`) and at Start. The watchdog's `TemperatureWarningEvent` (once per
-  job, with its console warning) plays the beeps; a sheet write plays the soft chime. `WasapiSoundOutput` (NAudio.Wasapi,
+  job, with its console warning) plays the beeps; a sheet write plays the soft chime; the Game step's `GameReadyEvent` plays GameReady. `WasapiSoundOutput` (NAudio.Wasapi,
   shared mode) looks the device up for every sound, resamples to the device's mix format and spreads mono to its
   channels. The bench's sound goes to the TV over the tested card's HDMI audio, so `sounds.outputDevice` is the name
   without the driver in brackets (`AudioDeviceNames.WithoutDriver`) and is matched again behind every card; missing →
   console warning at startup and before a job, Windows' default plays. `SoundSampleExport` (skipped unless
   `GPUBENCHRUNNER_SOUND_SAMPLES` names a full path) writes the WAVs to try on the bench.
+- **Game benchmark** (Core `Steam/`, `Steps/GameStep.cs`, v1.3.0; App `MainForm.Game.cs`): the optional fifth step
+  (`optional: true`, off by default) runs Tomb Raider (2013), Rise or Shadow of the Tomb Raider (`SteamGames`: short
+  name `TR2013`/`RotTR`/`SotTR` = the `game` option and `{game}` token, app ID, exe, HKCU graphics key). Its `exePath` is
+  Steam's exe (`SteamLibrary.FindSteamExe`, from `HKCU\Software\Valve\Steam`); games are found through
+  `libraryfolders.vdf` + `appmanifest_<id>.acf` (`Vdf` parser). Launch: `SteamClient.EnsureOfflineAsync` (already
+  `WantsOfflineMode` 1 → only start Steam; else `steam.exe -shutdown`, wait, `SteamLoginUsers.SetOffline` on the
+  MostRecent account, backup `loginusers.vdf.bak` in the data folder, `steam.exe -silent`, wait for
+  `ActiveProcess\ActiveUser`), then the preset (`GamePreset`, saved in `game-presets.json` by the form's Save preset
+  from the game's registry key, minus resolution/window/monitor/adapter values) and the resolution drop-down's
+  `FullscreenWidth`/`FullscreenHeight` are written, and the exe starts with `-nolauncher` (SotTR also
+  `-nodriverwarning`) and `SteamAppId`/`SteamGameId` in its environment, which skips Steam's restart check (without
+  it the exe hands itself to Steam, which asks to confirm the argument). Steam runs as administrator on the bench
+  (compatibility flag), so the game must too: started unelevated it shows "cannot be started while Steam is not
+  running" (a `#32770` dialog, which fails the step with its text). Window up → `GameReadyEvent` → the GameReady
+  chime. WaitDone waits for the game's exit (an exit is the normal end, not a crash) up to `durationSeconds` (900),
+  then closes it. Capture copies the last `<exe>_yyyy_MM_dd_HH_mm_ss_fff.<ext>` saved since the start from
+  Afterburner's `ScreenCaptureFolder` (`AfterburnerScreenshots`, PNG converted) to staging; `ISavedStep.OnSaved`
+  deletes the source once moved. Folder `localFolder` (the master folder) + `{game} Benchmark\{brand}` (subfolder
+  templates may have several levels), file `{brand}_{model}_{variant}_{suffix}_{game}_Benchmark_{preset}`. An optional
+  step's failure (`StepConfig.Optional`) fails only that step: `JobRunner` goes on and moves the others' PNGs; abort
+  and Cancel still stop the job. It ticks no sheet column (`ForStep` null) and isn't in `StabilitySteps`. After a job
+  that ran it the console says Steam was left offline.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -195,9 +217,9 @@ files an older runner left next to the exe, never overwriting. The form writes s
 the local file (`SetLocalStepValue` / `SetLocalValue`), never a full snapshot, so example changes still reach
 existing installs. The App csproj copies only the example next to the exe under `config/`, and the example
 is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
-four spec output paths — update those tests when changing the example. JSON is camelCase with string enums, and
+spec output paths (each game's too) — update those tests when changing the example. JSON is camelCase with string enums, and
 comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
-(`gpuz`, `furmark`, `occt`, `heaven`).
+(`gpuz`, `furmark`, `occt`, `heaven`, `game`).
 
 ### Capture
 
@@ -283,7 +305,7 @@ zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, TeraBox
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, `game-presets.json`, Steam's `loginusers.vdf`, TeraBox
 cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
 small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.
