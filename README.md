@@ -16,7 +16,7 @@ client's folder backup uploads them.
 | 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
 | 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
 | 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
-| 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
+| 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (windowed) plus the form's resolution (1920x1080 by default, down to 640x360 for legacy cards)/API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | Game benchmark | Optional, off by default: puts Steam in offline mode, writes the chosen graphics preset and resolution into the game's settings, starts Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game, chimes, and waits up to 15 min while you run its benchmark, take an MSI Afterburner screenshot and quit (see [Game benchmark](#game-benchmark)) | `RotTR Benchmark\Galax\Galax_GTX_550_Ti_V2_RotTR_Benchmark_High.png` |
 | 6 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
 | 7 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
@@ -215,7 +215,8 @@ own benchmark with your phone while the runner does the rest.
 | Shadow of the Tomb Raider | 750920 | `SotTR` | `SotTR Benchmark\Zotac\Zotac_GTX_960_Blower_Fan_SotTR_Benchmark_High.png` |
 
 The step's row holds Steam's exe (found from its registry key), the master folder the game folders go in, and a line
-with the game, its preset, **Save preset…**, **Delete** and the resolution (1920x1080 by default). To save a preset,
+with the game, its preset, **Save preset…**, **Delete** and the resolution (16:9 from 640x360 to 3840x2160, 1920x1080 by
+default, the same list as Heaven's). To save a preset,
 start the game once from Steam, pick the preset in its menu or launcher, quit it, then press **Save preset…** and name
 it the way it should read at the end of the file name (`High`); presets go to `game-presets.json` in
 `%LocalAppData%\GpuBenchRunner` and never carry the resolution. The step is optional: a failed game run (no
@@ -284,7 +285,7 @@ window never captures the taskbar or an off-screen strip), waits 300 ms to settl
 PNG. 3D apps must run windowed and unobscured: a borderless full-screen window captures a stale frame.
 
 Scaled displays (e.g. a 1080p TV at 150%) work: FurMark and GPU-Z are DPI aware already; Heaven is started with
-Windows' `HighDpiAware` compatibility layer so its window stays 1920x1080 instead of being stretched; OCCT keeps the
+Windows' `HighDpiAware` compatibility layer so its window keeps its resolution (1920x1080 by default) instead of being stretched; OCCT keeps the
 size its positions were measured at (1525x900 × the display scale, shrunk to fit the screen) and its click and pixel
 positions are scaled with the window's DPI; the form opens
 maximized when it would not fit. OCCT cannot shrink below about 900x705 at 100%, so on a 1080p screen its step needs a
