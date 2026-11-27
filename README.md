@@ -287,6 +287,11 @@ PNG. 3D apps must run windowed and unobscured: a borderless full-screen window c
 the same way, so a window that lost the focus during a run (a click on the runner's form to stop a sound, a pop-up)
 is brought back before it is read: Heaven's results check, which looks every 2 s, re-focuses Heaven first.
 
+A screen dimmer that darkens the monitor with a see-through overlay (such as Dimmer) would darken every screenshot and
+break FurMark's and OCCT's colour checks, so the runner hides its overlay for the length of a job and shows it again
+when the job ends, however it ends, or when the runner closes. The dimmer keeps running with its own settings; the
+console names it.
+
 Scaled displays (e.g. a 1080p TV at 150%) work: FurMark and GPU-Z are DPI aware already; Heaven is started with
 Windows' `HighDpiAware` compatibility layer so its window keeps its resolution (1920x1080 by default) instead of being stretched; OCCT keeps the
 size its positions were measured at (1525x900 × the display scale, shrunk to fit the screen) and its click and pixel
