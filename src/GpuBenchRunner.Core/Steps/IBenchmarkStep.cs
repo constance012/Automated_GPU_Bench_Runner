@@ -31,3 +31,10 @@ public interface IBenchmarkStep
     /// <summary>Close or kill everything the step started.</summary>
     Task CloseAsync(StepContext context, CancellationToken cancellationToken);
 }
+
+/// <summary>A step that tidies up once its screenshot has reached the synced folder (the Game step removes the source).</summary>
+public interface ISavedStep
+{
+    /// <summary>Called after the PNG was moved to <see cref="StepContext.FinalPath"/>; must not throw.</summary>
+    void OnSaved(StepContext context);
+}

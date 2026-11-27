@@ -115,7 +115,7 @@ public sealed class JobRunner
         ClearStaging();
         Log(ConsoleLevel.Info, "job", $"Job started for {Describe(_card)}: {_steps.Count} step(s).");
 
-        var contexts = new List<StepContext>();
+        var contexts = new List<(IBenchmarkStep Step, StepContext Context)>();
         JobResult? failure = null;
         foreach (var planned in _steps)
             _results[planned.Config.Id] = StepResult.NotRun;
@@ -143,8 +143,16 @@ public sealed class JobRunner
                 continue;
             }
 
-            contexts.Add(context);
-            failure = await RunStepAsync(step, context, token).ConfigureAwait(false);
+            contexts.Add((step, context));
+            var stepFailure = await RunStepAsync(step, context, token).ConfigureAwait(false);
+            if (stepFailure is { Outcome: JobOutcome.Failed } && config.Optional)
+            {
+                // An optional step (the Game step) fails on its own: the other steps' screenshots are still saved.
+                Log(ConsoleLevel.Warning, config.Id, $"{config.DisplayName} failed; the job goes on without its screenshot.");
+                continue;
+            }
+
+            failure = stepFailure;
         }
 
         var result = failure ?? MoveToFinal(contexts);
@@ -239,16 +247,20 @@ public sealed class JobRunner
         return new JobResult(JobOutcome.Failed, $"{config.DisplayName} failed while {phase}.", []);
     }
 
-    private JobResult MoveToFinal(IReadOnlyList<StepContext> contexts)
+    private JobResult MoveToFinal(IReadOnlyList<(IBenchmarkStep Step, StepContext Context)> contexts)
     {
         var saved = new List<string>();
-        foreach (var context in contexts)
+        foreach (var (step, context) in contexts)
         {
+            if (context.Config.Optional && _results[context.Config.Id] != StepResult.Passed && !File.Exists(context.OutputPath))
+                continue; // the optional step failed before saving anything
+
             try
             {
                 MoveFile(context.OutputPath, context.FinalPath);
                 saved.Add(context.FinalPath);
                 Log(ConsoleLevel.Success, context.Config.Id, $"Saved {context.FinalPath}");
+                (step as ISavedStep)?.OnSaved(context);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -70,6 +70,9 @@ public sealed class StepContext
 
     public void Error(string message) => Report(ConsoleLevel.Error, message);
 
+    /// <summary>Sends any event to the form (the Game step's <see cref="GameReadyEvent"/>).</summary>
+    public void Report(JobEvent jobEvent) => _events?.Report(jobEvent);
+
     public void ReportCountdown(TimeSpan remaining, TimeSpan total) =>
         _events?.Report(new TimerEvent(Config.Id, remaining, total));
 
