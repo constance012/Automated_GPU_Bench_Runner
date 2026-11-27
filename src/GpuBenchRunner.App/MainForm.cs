@@ -20,7 +20,7 @@ namespace GpuBenchRunner.App;
 /// </summary>
 internal sealed partial class MainForm : Form
 {
-    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven"];
+    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven", "game"];
 
     private readonly string _userDir = AppPaths.UserDataDir;
     private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
@@ -248,6 +248,11 @@ internal sealed partial class MainForm : Form
                 AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
             else if (step.Id.Equals("heaven", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildHeavenOptions(step));
+            else if (step.Id.Equals("game", StringComparison.OrdinalIgnoreCase))
+            {
+                AddOptionsRow(table, rowIndex++, row.Options = BuildGameOptions(step));
+                row.ExePath.Text = step.ExePath; // Steam's exe, found from its registry key when not set
+            }
 
             row.UpdateEnabled(jobRunning: false);
         }
@@ -477,6 +482,9 @@ internal sealed partial class MainForm : Form
             case StepStateEvent state:
                 _rows.FirstOrDefault(r => r.Config.Id == state.StepId)?.SetState(state.State);
                 break;
+            case GameReadyEvent:
+                _alerts.Play(AlertSound.GameReady);
+                break;
             case TemperatureEvent temperature:
                 ShowTemperature(temperature);
                 break;
@@ -649,6 +657,8 @@ internal sealed partial class MainForm : Form
         var exeChanged = exe != row.Config.ExePath;
         row.Config.ExePath = exe;
         row.Config.LocalFolder = folder;
+        if (exeChanged && id == "game")
+            FillGames(); // another Steam: which games it has installed
         RefreshTargets();
 
         // First launch: GPU-Z's path was not set at startup, so detect the card (model, PCIe lanes) once it is.
@@ -1497,7 +1507,7 @@ internal sealed partial class MainForm : Form
             row.SetState(StepState.Pending);
 
         var planned = _rows.Where(r => r.IsChecked)
-            .Select(r => new PlannedStep(CreateStep(r.Config.Id), r.Config))
+            .Select(r => new PlannedStep(CreateStep(r.Config), r.Config))
             .ToList();
         var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events);
         _runner = runner;
@@ -1517,6 +1527,7 @@ internal sealed partial class MainForm : Form
                 _ => "Failed: nothing saved to the synced folder.",
             };
             PlayJobEndSound(result);
+            ReportSteamOffline(result);
 
             var jobEnded = DateTime.UtcNow;
             await WriteJobResultsAsync(sheetCard, result);
@@ -1545,13 +1556,14 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private IBenchmarkStep CreateStep(string id) => id switch
+    private IBenchmarkStep CreateStep(StepConfig config) => config.Id switch
     {
         "gpuz" => new GpuZStep(_dumpCard?.Name),
         "furmark" => new FurMarkStep(),
         "occt" => new OcctStep(),
         "heaven" => new HeavenStep(),
-        _ => throw new NotSupportedException($"Step '{id}' is not implemented yet."),
+        "game" => CreateGameStep(config),
+        _ => throw new NotSupportedException($"Step '{config.Id}' is not implemented yet."),
     };
 
     private void SetRunning(bool running)
