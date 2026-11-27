@@ -17,9 +17,10 @@ client's folder backup uploads them.
 | 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
 | 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (1920x1080 windowed) plus the form's API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
-| 5 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
-| 6 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
-| 7 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray, and Relabel names the graphs after the form's model when GPU-Z only knows the series | `GTX 1080 Ti` / `GDDR5X` lines |
+| 5 | Game benchmark | Optional, off by default: puts Steam in offline mode, writes the chosen graphics preset and resolution into the game's settings, starts Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game, chimes, and waits up to 15 min while you run its benchmark, take an MSI Afterburner screenshot and quit (see [Game benchmark](#game-benchmark)) | `RotTR Benchmark\Galax\Galax_GTX_550_Ti_V2_RotTR_Benchmark_High.png` |
+| 6 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
+| 7 | Inventory sheet | Optional: Load a card by its Card ID to fill Brand/Model/Variant from the Google inventory sheet; when the job ends, each step's result ticks or unticks POST?, Stress Test?, VRAM Test?, Benchmark?, and Cleaned?, Stable? and Overall Condition are set (see [Inventory sheet](#inventory-sheet)) | — |
+| 8 | MSI Afterburner | After every GPU-Z detection, Afterburner's GPU and memory graphs get the GPU's model and memory type as group names and move to the top of its OSD, which Heaven's screenshot shows; Afterburner restarts only when that changes anything (see [MSI Afterburner overlay](#msi-afterburner-overlay)); the row's Open button starts Afterburner or brings its window up from the tray, and Relabel names the graphs after the form's model when GPU-Z only knows the series | `GTX 1080 Ti` / `GDDR5X` lines |
 
 ## Status
 
@@ -52,7 +53,8 @@ src/
     Heaven/                      launcher arguments, results-dialog detection and crop
     Occt/                        OCCT.config.json writer, window layout and pixel checks
     Monitoring/                  TemperatureWatchdog
-    Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep
+    Steps/                       IBenchmarkStep, StepContext, GpuZStep, FurMarkStep, OcctStep, HeavenStep, GameStep
+    Steam/                       Steam's libraries and offline mode, the games, their graphics presets
     Inventory/                   Google Sheets (service account sign-in, REST calls), card lookup, job results
     Afterburner/                 MSIAfterburner.cfg graph labels and order, closing and restarting Afterburner
     Sounds/                      alert sounds made from notes, WAV writer, AlertPlayer (repeats, mute, volume)
@@ -170,6 +172,7 @@ are made in code from a few notes at startup (no audio files), every one at the 
 | Temperature above 85 °C during a job | two short beeps | once per job |
 | Watchdog abort (above 95 °C) | a fast high/low siren | every 10 s |
 | Results written to the inventory sheet | one soft bell note | once |
+| The Game step's game has opened (your turn) | two bell notes a fifth apart, twice | once |
 
 A repeating sound stops when you click anywhere on the form or press a key in it, when a new job starts, or by itself
 after 5 minutes (`sounds.jobEndRepeatSeconds`, `abortRepeatSeconds`, `repeatMinutes`). A Cancel and console warnings
@@ -187,6 +190,37 @@ To try the sounds outside the app, write them as WAV files:
 ```powershell
 $env:GPUBENCHRUNNER_SOUND_SAMPLES = "$PWD\artifacts\sound-samples"; dotnet test tests/GpuBenchRunner.Core.Tests --filter SoundSampleExport
 ```
+
+### Game benchmark
+
+The Game step (after Heaven, unticked by default) is the proof that the card runs real games: you record the game's
+own benchmark with your phone while the runner does the rest.
+
+1. Steam is put in offline mode (no updates, pop-ups or network): when it isn't already, a running Steam is closed,
+   `WantsOfflineMode` is set in its `config\loginusers.vdf` (a copy goes to `loginusers.vdf.bak` in
+   `%LocalAppData%\GpuBenchRunner`) and Steam is started in the tray. It stays offline afterwards, and the console
+   says so after the job: Go Online in Steam's menu brings it back.
+2. The chosen preset and resolution are written into the game's graphics settings (its registry key).
+3. The game's exe starts with `-nolauncher` and its Steam app ID set, so it goes straight into the game without
+   Steam's window or the game's own launcher. When its window opens a two-note chime calls you to the bench.
+4. Run the in-game benchmark, take a screenshot of its results with MSI Afterburner's screen capture hotkey, and quit
+   the game. After 15 minutes (`durationSeconds`) the runner closes the game itself.
+5. The last Afterburner screenshot of the game since it started (named after its exe, `ROTTR_2026_…png`, in
+   Afterburner's screen capture folder) becomes the step's PNG; it leaves Afterburner's folder once saved.
+
+| Game | Steam app ID | Short name | Folder and file |
+|------|--------------|------------|-----------------|
+| Tomb Raider (2013) | 203160 | `TR2013` | `TR2013 Benchmark\Palit\Palit_GT_430_Low_Profile_x8_TR2013_Benchmark_Medium.png` |
+| Rise of the Tomb Raider | 391220 | `RotTR` | `RotTR Benchmark\Galax\Galax_GTX_550_Ti_V2_RotTR_Benchmark_High.png` |
+| Shadow of the Tomb Raider | 750920 | `SotTR` | `SotTR Benchmark\Zotac\Zotac_GTX_960_Blower_Fan_SotTR_Benchmark_High.png` |
+
+The step's row holds Steam's exe (found from its registry key), the master folder the game folders go in, and a line
+with the game, its preset, **Save preset…**, **Delete** and the resolution (1920x1080 by default). To save a preset,
+start the game once from Steam, pick the preset in its menu or launcher, quit it, then press **Save preset…** and name
+it the way it should read at the end of the file name (`High`); presets go to `game-presets.json` in
+`%LocalAppData%\GpuBenchRunner` and never carry the resolution. The step is optional: a failed game run (no
+screenshot, a crash) fails only that step, with the failure sound at the end of the job, and the other steps'
+screenshots are still saved. It ticks nothing in the inventory sheet; Benchmark? stays Heaven's.
 
 ### Inventory sheet
 
@@ -227,7 +261,8 @@ Columns are found by their header names (`inventory.columns`), in the tab `inven
 
 ### Filename templates
 
-Tokens: `{brand}` `{model}` `{variant}` `{suffix}` (filled from the job form). The filled text is split into
+Tokens: `{brand}` `{model}` `{variant}` `{suffix}` (filled from the job form), and `{game}` and `{preset}` (the Game
+step's short name and preset; blank elsewhere). The filled text is split into
 words on spaces, `_`, `-` and any character that is not a letter, digit, `.` or `+`; empty words drop out (so a
 blank `{suffix}` leaves no stray `_`), and words are joined with `_`.
 
@@ -236,7 +271,8 @@ blank `{suffix}` leaves no stray `_`), and words are joined with `_`.
 | `LowerSnake` | every word lowercased | `gpu_z_{brand}_{model}_{variant}_{suffix}` → `gpu_z_galax_gtx_750_slim_oc` |
 | `AsTyped` | every word kept exactly as typed | `{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins` → `Galax_GTX_750_Slim_OC_FurMark_10_Mins` |
 
-`subfolderTemplate` uses the same tokens but keeps spaces and case, so `{model}` → `GTX 750`. A file that already
+`subfolderTemplate` uses the same tokens but keeps spaces and case, so `{model}` → `GTX 750`; it may hold several
+levels (`{game} Benchmark\{brand}`). A file that already
 exists is overwritten, always with a lowercase `.png`.
 
 ## Capture
@@ -264,5 +300,5 @@ runtime is bundled. To update, extract the new zip over the old folder or into a
 
 ## Never commit
 
-Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, and TeraBox
+Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, and TeraBox
 cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
