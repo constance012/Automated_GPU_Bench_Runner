@@ -85,22 +85,23 @@ internal sealed partial class MainForm : Form
         Text = $"GpuBenchRunner {AppInfo.Version}";
         Icon = LoadAppIcon();
         Width = 1330;
-        Height = 860;
+        Height = 960;
         // Small enough to fit a 1920x1080 screen at 150% scaling (1280x~690 usable in scaled units).
         MinimumSize = new Size(800, 520);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9f);
 
-        // The text and controls follow the display scale but the window size does not, so size it here: 1330x860 at
-        // 100%, scaled up on a scaled display. When that is larger than the screen (a 1080p TV at 150% needs
-        // 1875x1290), open maximized instead; the console shrinks first.
+        // The text and controls follow the display scale but the window size does not, so size it here: 1330x960 at
+        // 100% (tall enough for the five step rows and a console of about 20 lines), scaled up on a scaled display.
+        // When that is larger than the screen (a 1080p TV at 150% needs 1995x1440), open maximized instead; the console
+        // shrinks first.
         Load += (_, _) =>
         {
             var scale = DeviceDpi / 96.0;
             var area = Screen.FromControl(this).WorkingArea;
             MinimumSize = new Size((int)(800 * scale), (int)(520 * scale));
-            var size = new Size((int)(1330 * scale), (int)(860 * scale));
+            var size = new Size((int)(1330 * scale), (int)(960 * scale));
             if (size.Width > area.Width || size.Height > area.Height)
             {
                 WindowState = FormWindowState.Maximized;
