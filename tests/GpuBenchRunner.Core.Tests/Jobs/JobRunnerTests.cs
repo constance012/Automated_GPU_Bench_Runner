@@ -196,10 +196,73 @@ public sealed class JobRunnerTests : IDisposable
         Assert.Throws<StepCrashedException>(context.ThrowIfCrashed);
     }
 
+    [Fact]
+    public async Task A_failed_optional_step_fails_alone_and_the_others_are_still_saved()
+    {
+        var a = new FakeStep("a");
+        var game = new FakeStep("game") { Optional = true, ThrowIn = "Capture", Exception = new FileNotFoundException("No Afterburner screenshot.") };
+
+        var result = await Run(a, game);
+
+        Assert.Equal(JobOutcome.Passed, result.Outcome);
+        Assert.Equal([Path.Combine(Synced, "a", "GTX 750", "Galax_GTX_750_OC_a.png")], result.SavedFiles);
+        Assert.Equal(StepResult.Failed, result.Steps["game"]);
+        Assert.Equal(StepResult.Passed, result.Steps["a"]);
+        Assert.True(game.Closed);
+        Assert.False(game.Saved);
+        Assert.Contains(_events.OfType<ConsoleEvent>(), e => e.Source == "game" && e.Message.Contains("the job goes on"));
+    }
+
+    [Fact]
+    public async Task A_failed_optional_step_before_others_lets_them_run()
+    {
+        var game = new FakeStep("game") { Optional = true, ThrowIn = "Launch" };
+        var b = new FakeStep("b");
+
+        var result = await Run(game, b);
+
+        Assert.Equal(JobOutcome.Passed, result.Outcome);
+        Assert.True(b.Launched);
+        Assert.Single(result.SavedFiles);
+    }
+
+    [Fact]
+    public async Task An_abort_during_an_optional_step_still_stops_the_job()
+    {
+        var a = new FakeStep("a");
+        var game = new FakeStep("game") { Optional = true, BlockInWaitDone = true };
+        var runner = CreateRunner(a, game);
+
+        var run = runner.RunAsync();
+        await game.WaitingDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        runner.Abort("GPU at 96 °C is above the 95 °C limit.");
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(JobOutcome.Aborted, result.Outcome);
+        Assert.False(Directory.Exists(Synced));
+    }
+
+    [Fact]
+    public async Task A_saved_step_hears_when_its_png_reached_the_synced_folder()
+    {
+        var game = new FakeStep("game") { Optional = true };
+
+        var result = await Run(game);
+
+        Assert.Equal(JobOutcome.Passed, result.Outcome);
+        Assert.True(game.Saved);
+        Assert.True(File.Exists(Assert.Single(result.SavedFiles)));
+    }
+
     private Task<JobResult> Run(params FakeStep[] steps) => CreateRunner(steps).RunAsync();
 
     private JobRunner CreateRunner(params FakeStep[] steps) =>
-        new(steps.Select(s => new PlannedStep(s, Config(s.Id))).ToList(), Card, Staging,
+        new(steps.Select(s =>
+            {
+                var config = Config(s.Id);
+                config.Optional = s.Optional;
+                return new PlannedStep(s, config);
+            }).ToList(), Card, Staging,
             new SyncProgress(_events), new FakeProbe());
 
     private StepConfig Config(string id) => new()
@@ -240,9 +303,15 @@ public sealed class JobRunnerTests : IDisposable
         public bool HasErrorReportFor(int processId) => false;
     }
 
-    private sealed class FakeStep(string id) : IBenchmarkStep
+    private sealed class FakeStep(string id) : IBenchmarkStep, ISavedStep
     {
         public string Id => id;
+
+        public bool Optional { get; init; }
+
+        public bool Saved { get; private set; }
+
+        public void OnSaved(StepContext context) => Saved = File.Exists(context.FinalPath);
 
         public string DisplayName => id;
 
