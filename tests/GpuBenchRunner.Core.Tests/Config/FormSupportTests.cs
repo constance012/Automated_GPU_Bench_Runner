@@ -42,7 +42,7 @@ public sealed class FormSupportTests : IDisposable
         // Everything the local file does not set still comes from the example.
         Assert.Equal(Example().GetStep("furmark")!.Args, furmark.Args);
         Assert.Equal(CaseStyle.AsTyped, furmark.CaseStyle);
-        Assert.Equal(["gpuz", "furmark", "occt", "heaven"], loaded.Steps.Select(s => s.Id));
+        Assert.Equal(["gpuz", "furmark", "occt", "heaven", "game"], loaded.Steps.Select(s => s.Id));
         Assert.Empty(loaded.Validate());
     }
 
@@ -89,7 +89,7 @@ public sealed class FormSupportTests : IDisposable
         var (loaded, source) = ConfigLoader.Load(_dir, _dir);
 
         Assert.EndsWith(ConfigLoader.LocalFileName, source);
-        Assert.Equal(4, loaded.Steps.Count);
+        Assert.Equal(5, loaded.Steps.Count);
     }
 
     [Fact]

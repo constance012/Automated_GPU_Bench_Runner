@@ -29,7 +29,8 @@ public class ConfigExampleTests
         Assert.Equal(
             ["Card ID", "Manufacturer", "Model", "Variant", "Overall Condition", "Cooler Condition", "POST?", "Stress Test?", "VRAM Test?", "Benchmark?", "Cleaned?", "Stable?"],
             inventory.Columns.All().Select(c => c.Name));
-        Assert.Equal(["POST?", "Stress Test?", "VRAM Test?", "Benchmark?"],
+        // The Game step ticks no column: Benchmark? stays Heaven's.
+        Assert.Equal(["POST?", "Stress Test?", "VRAM Test?", "Benchmark?", null],
             LoadExample().Steps.Select(s => inventory.Columns.ForStep(s.Id)));
     }
 
@@ -56,10 +57,56 @@ public class ConfigExampleTests
     }
 
     [Fact]
-    public void Example_config_has_the_four_steps_in_order()
+    public void Example_config_has_the_five_steps_in_order()
     {
         var ids = LoadExample().Steps.Select(s => s.Id).ToArray();
-        Assert.Equal(["gpuz", "furmark", "occt", "heaven"], ids);
+        Assert.Equal(["gpuz", "furmark", "occt", "heaven", "game"], ids);
+    }
+
+    // The Game step: a folder per game in the master folder, a brand subfolder, the game and the preset last.
+    [Theory]
+    [InlineData("TR2013", "Medium", @"D:\GpuBench\TR2013 Benchmark\Galax\Galax_GTX_750_Slim_OC_TR2013_Benchmark_Medium.png")]
+    [InlineData("RotTR", "High", @"D:\GpuBench\RotTR Benchmark\Galax\Galax_GTX_750_Slim_OC_RotTR_Benchmark_High.png")]
+    [InlineData("SotTR", "Highest", @"D:\GpuBench\SotTR Benchmark\Galax\Galax_GTX_750_Slim_OC_SotTR_Benchmark_Highest.png")]
+    public void Example_Game_step_produces_the_spec_paths(string game, string preset, string expected)
+    {
+        var step = LoadExample().GetStep("game")!;
+        step.Options["game"] = game;
+        step.Options["preset"] = preset;
+
+        Assert.Equal(expected, step.BuildOutputPath(new CardInfo("Galax", "GTX 750", "Slim", "OC")));
+    }
+
+    [Fact]
+    public void The_Game_step_needs_Steam_a_game_and_a_saved_preset()
+    {
+        var config = LoadExample();
+        var step = config.GetStep("game")!;
+        var card = new CardInfo("Galax", "GTX 750", "Slim", "OC");
+        IReadOnlyList<string> Problems() => GpuBenchRunner.Core.Jobs.JobValidator.Validate(config, card, ["game"], fileExists: _ => true);
+
+        Assert.Equal(["Game benchmark: choose its executable.", "Game benchmark: save a graphics preset for the game (Save preset), then pick it."], Problems());
+
+        step.ExePath = @"I:\Steam\steam.exe";
+        step.Options["game"] = "Minesweeper";
+        step.Options["preset"] = "High";
+        Assert.Equal(["Game benchmark: choose a game."], Problems());
+
+        step.Options["game"] = "SotTR";
+        Assert.Empty(Problems());
+    }
+
+    [Fact]
+    public void Example_Game_step_is_optional_off_by_default_and_waits_15_minutes()
+    {
+        var step = LoadExample().GetStep("game")!;
+
+        Assert.True(step.Optional);
+        Assert.False(step.Enabled);
+        Assert.Equal(900, step.DurationSeconds);
+        Assert.Equal("", step.ExePath);
+        Assert.Equal("1920x1080", step.GetOption("resolution", ""));
+        Assert.All(LoadExample().Steps.Where(s => s.Id != "game"), s => Assert.False(s.Optional));
     }
 
     // GPU-Z files go in a brand subfolder, the others in a model subfolder; every name keeps the suffix.
