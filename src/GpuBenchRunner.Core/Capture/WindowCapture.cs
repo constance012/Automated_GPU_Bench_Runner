@@ -97,27 +97,95 @@ public static class WindowCapture
         return new Point(point.X, point.Y);
     }
 
-    /// <summary>Restores a minimized window and tries hard to make it the foreground window.</summary>
+    /// <summary>How many times <see cref="BringToFront"/> tries before it gives up (about 2.5 s in all).</summary>
+    private const int FrontAttempts = 6;
+
+    /// <summary>
+    /// Restores a minimized window and makes it the foreground window, uncovered, checking that it worked: a screen copy
+    /// of a window that lost the focus (to the runner's form, a pop-up) reads whatever lies on top of it. Each try asks
+    /// harder: <c>SetForegroundWindow</c>; then joining the foreground thread's input queue; then a tap of Alt, which
+    /// lifts Windows' focus-stealing lock, and raising the window above every other (topmost and back). False when it
+    /// is still not in front after every try.
+    /// </summary>
     public static bool BringToFront(IntPtr hWnd)
     {
-        if (NativeMethods.IsIconic(hWnd))
-            NativeMethods.ShowWindow(hWnd, NativeMethods.SW_RESTORE);
+        if (!NativeMethods.IsWindow(hWnd))
+            return false;
 
-        if (NativeMethods.GetForegroundWindow() == hWnd)
-            return true;
+        for (var attempt = 0; attempt < FrontAttempts; attempt++)
+        {
+            if (NativeMethods.IsIconic(hWnd))
+                NativeMethods.ShowWindow(hWnd, NativeMethods.SW_RESTORE);
+            if (IsInFront(hWnd))
+                return true;
 
-        if (NativeMethods.SetForegroundWindow(hWnd))
-            return true;
+            Activate(hWnd, attempt);
+            Thread.Sleep(100 + 50 * attempt);
+        }
 
-        // Windows blocks focus stealing; attaching to the foreground thread's input queue usually allows it.
+        return IsInFront(hWnd);
+    }
+
+    /// <summary>True when the window has the focus and nothing covers it (checked at a few points of its visible area).</summary>
+    public static bool IsInFront(IntPtr hWnd)
+    {
+        var foreground = NativeMethods.GetForegroundWindow();
+        if (foreground != hWnd && NativeMethods.GetAncestor(foreground, NativeMethods.GA_ROOT) != hWnd)
+            return false;
+
+        var bounds = ClipToWorkArea(GetVisibleBounds(hWnd), GetWorkArea(hWnd));
+        foreach (var point in CoverCheckPoints(bounds))
+        {
+            var at = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = point.X, Y = point.Y });
+            if (at != hWnd && NativeMethods.GetAncestor(at, NativeMethods.GA_ROOT) != hWnd)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The centre and four points a fifth in from the corners: where a window on top would show.</summary>
+    internal static IReadOnlyList<Point> CoverCheckPoints(Rectangle bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return [];
+        int X(double f) => bounds.Left + (int)(bounds.Width * f);
+        int Y(double f) => bounds.Top + (int)(bounds.Height * f);
+        return [new(X(0.5), Y(0.5)), new(X(0.2), Y(0.2)), new(X(0.8), Y(0.2)), new(X(0.2), Y(0.8)), new(X(0.8), Y(0.8))];
+    }
+
+    private static void Activate(IntPtr hWnd, int attempt)
+    {
+        if (attempt == 0)
+        {
+            NativeMethods.SetForegroundWindow(hWnd);
+            return;
+        }
+
+        if (attempt >= 2)
+        {
+            // Windows lets the process that sent the last input take the focus; a tap of Alt makes that us.
+            NativeMethods.keybd_event(NativeMethods.VK_MENU, 0, 0, UIntPtr.Zero);
+            NativeMethods.keybd_event(NativeMethods.VK_MENU, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+        }
+
+        // Joining the foreground thread's input queue lets SetForegroundWindow through.
         var foregroundThread = NativeMethods.GetWindowThreadProcessId(NativeMethods.GetForegroundWindow(), out _);
         var currentThread = NativeMethods.GetCurrentThreadId();
-        var attached = foregroundThread != currentThread
+        var attached = foregroundThread != 0 && foregroundThread != currentThread
                        && NativeMethods.AttachThreadInput(currentThread, foregroundThread, true);
         try
         {
+            if (attempt >= 2)
+            {
+                // Above every window, then back among the normal ones but still on top of them.
+                const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_SHOWWINDOW;
+                NativeMethods.SetWindowPos(hWnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, flags);
+                NativeMethods.SetWindowPos(hWnd, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            }
+
             NativeMethods.BringWindowToTop(hWnd);
-            return NativeMethods.SetForegroundWindow(hWnd);
+            NativeMethods.SetForegroundWindow(hWnd);
         }
         finally
         {
