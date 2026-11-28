@@ -92,7 +92,10 @@ warning breaks the build.
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
   `app.ico` (16x16 pixel art at 16–256 px, nearest-neighbour multiples) is the exe icon (`ApplicationIcon`) and is
-  embedded for the form, since the exe's own icon only yields 32 px.
+  embedded for the form, since the exe's own icon only yields 32 px. Under the Card box a `TabControl` holds the
+  Steps tab (header + `StepRow`s + their options lines; selected at start) and the Tools tab (TeraBox, Afterburner,
+  inventory sheet, Sound rows), both on the same 9-column `GridTable`; `FitTabs` sizes the tabs to the taller tab's
+  content (on load, DPI change and resize) and the console row takes the rest. New tool rows go on the Tools tab.
 - **GpuBenchRunner.Upload** (`net8.0`) holds `TeraBoxClient` and `IUploader` (unused): the TeraBox desktop client's
   folder backup does the upload and the app only starts the client (`teraBox.clientExePath`). No Playwright/web upload.
   TeraBox is `terabox.exe` (launcher) + `teraboxunite.exe` (app); it counts as running when a process from the client's
