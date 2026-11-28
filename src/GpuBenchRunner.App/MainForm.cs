@@ -78,6 +78,9 @@ internal sealed partial class MainForm : Form
     private LibreHardwareMonitorSource? _temperatureSource;
     private TemperatureWatchdog? _watchdog;
     private JobRunner? _runner;
+    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Height = 300 };
+    private TableLayoutPanel? _stepsTable;
+    private TableLayoutPanel? _toolsTable;
     private DimmerPause? _dimmerPause;
     private bool _closeAfterJob;
 
@@ -112,7 +115,11 @@ internal sealed partial class MainForm : Form
                 Size = size;
                 Location = new Point(area.Left + (area.Width - size.Width) / 2, area.Top + (area.Height - size.Height) / 2);
             }
+
+            FitTabs();
         };
+        DpiChanged += (_, _) => BeginInvoke(FitTabs);
+        Resize += (_, _) => FitTabs();
 
         _events = new Progress<JobEvent>(OnJobEvent);
 
@@ -154,7 +161,7 @@ internal sealed partial class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         root.Controls.Add(BuildTop(), 0, 0);
-        root.Controls.Add(BuildSteps(), 0, 1);
+        root.Controls.Add(BuildTabs(), 0, 1);
 
         var consoleBox = new GroupBox { Text = "Console", Dock = DockStyle.Fill, Padding = new Padding(6) };
         consoleBox.Controls.Add(_console);
@@ -213,12 +220,39 @@ internal sealed partial class MainForm : Form
         table.Controls.Add(field, column + 1, row);
     }
 
-    private Control BuildSteps()
+    /// <summary>
+    /// The Steps tab (the step rows and their options; shown when the form opens) and the Tools tab (TeraBox, MSI
+    /// Afterburner, the inventory sheet and the sounds). Only the Steps tab's height is taken from the window, so the
+    /// console keeps its room on a scaled display, and new tool rows don't push it down.
+    /// </summary>
+    private Control BuildTabs()
     {
-        var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 9 };
-        // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
-        // a long card name never resizes the table.
+        _stepsTable = GridTable();
+        _toolsTable = GridTable();
+        BuildSteps(_stepsTable);
+        BuildTools(_toolsTable);
+
+        _tabs.TabPages.Add(TabPage("Steps", _stepsTable));
+        _tabs.TabPages.Add(TabPage("Tools", _toolsTable));
+        _tabs.SelectedIndex = 0;
+        _soundVolume.BackColor = SystemColors.Window; // a tab page is white; a slider can't be transparent
+        return _tabs;
+
+        static TabPage TabPage(string text, Control content)
+        {
+            var page = new TabPage(text) { Padding = new Padding(8), AutoScroll = true, UseVisualStyleBackColor = true };
+            page.Controls.Add(content);
+            return page;
+        }
+    }
+
+    /// <summary>
+    /// The 9-column grid both tabs use. Text columns share the width by percent; the "saves into" and state columns
+    /// have a fixed width so typing a long card name never resizes the table.
+    /// </summary>
+    private static TableLayoutPanel GridTable()
+    {
+        var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 9 };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -228,6 +262,27 @@ internal sealed partial class MainForm : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        return table;
+    }
+
+    /// <summary>
+    /// Makes the tabs as tall as the taller tab's content (the Steps tab), so neither scrolls and the console gets the
+    /// rest. Run once the form has its display scale, and again when that changes.
+    /// </summary>
+    private void FitTabs()
+    {
+        if (_stepsTable is null || _toolsTable is null || !_tabs.IsHandleCreated)
+            return;
+        var width = Math.Max(1, _tabs.DisplayRectangle.Width - _tabs.TabPages[0].Padding.Horizontal);
+        var content = Math.Max(
+            _stepsTable.GetPreferredSize(new Size(width, 0)).Height,
+            _toolsTable.GetPreferredSize(new Size(width, 0)).Height);
+        var chrome = _tabs.Height - _tabs.DisplayRectangle.Height;
+        _tabs.Height = content + _tabs.TabPages[0].Padding.Vertical + chrome + 2;
+    }
+
+    private void BuildSteps(TableLayoutPanel table)
+    {
 
         string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State", "Passed"];
         for (var i = 0; i < headers.Length; i++)
@@ -258,7 +313,11 @@ internal sealed partial class MainForm : Form
 
             row.UpdateEnabled(jobRunning: false);
         }
+    }
 
+    private void BuildTools(TableLayoutPanel table)
+    {
+        var rowIndex = 0;
         table.Controls.Add(new Label { Text = "TeraBox client", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
         _teraBoxPath.Text = _config.TeraBox.ClientExePath;
         table.Controls.Add(_teraBoxPath, 1, rowIndex);
@@ -285,9 +344,6 @@ internal sealed partial class MainForm : Form
         rowIndex++;
 
         AddSoundRow(table, rowIndex);
-
-        box.Controls.Add(table);
-        return box;
     }
 
     /// <summary>
