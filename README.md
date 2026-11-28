@@ -117,6 +117,10 @@ FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defau
 You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
 matched by `id`.
 
+The form has two tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens)
+and **Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows). The tabs are as tall as the
+Steps tab needs and the console gets the rest of the window, also on a scaled display.
+
 Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
