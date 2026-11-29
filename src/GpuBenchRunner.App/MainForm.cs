@@ -20,7 +20,7 @@ namespace GpuBenchRunner.App;
 /// </summary>
 internal sealed partial class MainForm : Form
 {
-    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven"];
+    private static readonly string[] ImplementedSteps = ["gpuz", "furmark", "occt", "heaven", "game"];
 
     private readonly string _userDir = AppPaths.UserDataDir;
     private readonly ConsoleView _console = new() { Dock = DockStyle.Fill };
@@ -78,6 +78,10 @@ internal sealed partial class MainForm : Form
     private LibreHardwareMonitorSource? _temperatureSource;
     private TemperatureWatchdog? _watchdog;
     private JobRunner? _runner;
+    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, Height = 300 };
+    private TableLayoutPanel? _stepsTable;
+    private TableLayoutPanel? _toolsTable;
+    private DimmerPause? _dimmerPause;
     private bool _closeAfterJob;
 
     public MainForm()
@@ -85,22 +89,23 @@ internal sealed partial class MainForm : Form
         Text = $"GpuBenchRunner {AppInfo.Version}";
         Icon = LoadAppIcon();
         Width = 1330;
-        Height = 860;
+        Height = 960;
         // Small enough to fit a 1920x1080 screen at 150% scaling (1280x~690 usable in scaled units).
         MinimumSize = new Size(800, 520);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9f);
 
-        // The text and controls follow the display scale but the window size does not, so size it here: 1330x860 at
-        // 100%, scaled up on a scaled display. When that is larger than the screen (a 1080p TV at 150% needs
-        // 1875x1290), open maximized instead; the console shrinks first.
+        // The text and controls follow the display scale but the window size does not, so size it here: 1330x960 at
+        // 100% (tall enough for the five step rows and a console of about 20 lines), scaled up on a scaled display.
+        // When that is larger than the screen (a 1080p TV at 150% needs 1995x1440), open maximized instead; the console
+        // shrinks first.
         Load += (_, _) =>
         {
             var scale = DeviceDpi / 96.0;
             var area = Screen.FromControl(this).WorkingArea;
             MinimumSize = new Size((int)(800 * scale), (int)(520 * scale));
-            var size = new Size((int)(1330 * scale), (int)(860 * scale));
+            var size = new Size((int)(1330 * scale), (int)(960 * scale));
             if (size.Width > area.Width || size.Height > area.Height)
             {
                 WindowState = FormWindowState.Maximized;
@@ -110,7 +115,11 @@ internal sealed partial class MainForm : Form
                 Size = size;
                 Location = new Point(area.Left + (area.Width - size.Width) / 2, area.Top + (area.Height - size.Height) / 2);
             }
+
+            FitTabs();
         };
+        DpiChanged += (_, _) => BeginInvoke(FitTabs);
+        Resize += (_, _) => FitTabs();
 
         _events = new Progress<JobEvent>(OnJobEvent);
 
@@ -152,7 +161,7 @@ internal sealed partial class MainForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         root.Controls.Add(BuildTop(), 0, 0);
-        root.Controls.Add(BuildSteps(), 0, 1);
+        root.Controls.Add(BuildTabs(), 0, 1);
 
         var consoleBox = new GroupBox { Text = "Console", Dock = DockStyle.Fill, Padding = new Padding(6) };
         consoleBox.Controls.Add(_console);
@@ -211,12 +220,39 @@ internal sealed partial class MainForm : Form
         table.Controls.Add(field, column + 1, row);
     }
 
-    private Control BuildSteps()
+    /// <summary>
+    /// The Steps tab (the step rows and their options; shown when the form opens) and the Tools tab (TeraBox, MSI
+    /// Afterburner, the inventory sheet and the sounds). Only the Steps tab's height is taken from the window, so the
+    /// console keeps its room on a scaled display, and new tool rows don't push it down.
+    /// </summary>
+    private Control BuildTabs()
     {
-        var box = new GroupBox { Text = "Steps and tools", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 9 };
-        // Text columns share the width by percent; the "saves into" and state columns have a fixed width so typing
-        // a long card name never resizes the table.
+        _stepsTable = GridTable();
+        _toolsTable = GridTable();
+        BuildSteps(_stepsTable);
+        BuildTools(_toolsTable);
+
+        _tabs.TabPages.Add(TabPage("Steps", _stepsTable));
+        _tabs.TabPages.Add(TabPage("Tools", _toolsTable));
+        _tabs.SelectedIndex = 0;
+        _soundVolume.BackColor = SystemColors.Window; // a tab page is white; a slider can't be transparent
+        return _tabs;
+
+        static TabPage TabPage(string text, Control content)
+        {
+            var page = new TabPage(text) { Padding = new Padding(8), AutoScroll = true, UseVisualStyleBackColor = true };
+            page.Controls.Add(content);
+            return page;
+        }
+    }
+
+    /// <summary>
+    /// The 9-column grid both tabs use. Text columns share the width by percent; the "saves into" and state columns
+    /// have a fixed width so typing a long card name never resizes the table.
+    /// </summary>
+    private static TableLayoutPanel GridTable()
+    {
+        var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 9 };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -226,6 +262,27 @@ internal sealed partial class MainForm : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 260));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        return table;
+    }
+
+    /// <summary>
+    /// Makes the tabs as tall as the taller tab's content (the Steps tab), so neither scrolls and the console gets the
+    /// rest. Run once the form has its display scale, and again when that changes.
+    /// </summary>
+    private void FitTabs()
+    {
+        if (_stepsTable is null || _toolsTable is null || !_tabs.IsHandleCreated)
+            return;
+        var width = Math.Max(1, _tabs.DisplayRectangle.Width - _tabs.TabPages[0].Padding.Horizontal);
+        var content = Math.Max(
+            _stepsTable.GetPreferredSize(new Size(width, 0)).Height,
+            _toolsTable.GetPreferredSize(new Size(width, 0)).Height);
+        var chrome = _tabs.Height - _tabs.DisplayRectangle.Height;
+        _tabs.Height = content + _tabs.TabPages[0].Padding.Vertical + chrome + 2;
+    }
+
+    private void BuildSteps(TableLayoutPanel table)
+    {
 
         string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State", "Passed"];
         for (var i = 0; i < headers.Length; i++)
@@ -248,10 +305,19 @@ internal sealed partial class MainForm : Form
                 AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
             else if (step.Id.Equals("heaven", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildHeavenOptions(step));
+            else if (step.Id.Equals("game", StringComparison.OrdinalIgnoreCase))
+            {
+                AddOptionsRow(table, rowIndex++, row.Options = BuildGameOptions(step));
+                row.ExePath.Text = step.ExePath; // Steam's exe, found from its registry key when not set
+            }
 
             row.UpdateEnabled(jobRunning: false);
         }
+    }
 
+    private void BuildTools(TableLayoutPanel table)
+    {
+        var rowIndex = 0;
         table.Controls.Add(new Label { Text = "TeraBox client", AutoSize = true, Anchor = AnchorStyles.Left }, 0, rowIndex);
         _teraBoxPath.Text = _config.TeraBox.ClientExePath;
         table.Controls.Add(_teraBoxPath, 1, rowIndex);
@@ -278,9 +344,6 @@ internal sealed partial class MainForm : Form
         rowIndex++;
 
         AddSoundRow(table, rowIndex);
-
-        box.Controls.Add(table);
-        return box;
     }
 
     /// <summary>
@@ -312,6 +375,9 @@ internal sealed partial class MainForm : Form
         var api = OptionBox(HeavenSettings.Apis, heaven.GetOption(HeavenSettings.ApiKey, HeavenSettings.DefaultApi));
         var quality = OptionBox(HeavenSettings.Qualities, heaven.GetOption(HeavenSettings.QualityKey, HeavenSettings.DefaultQuality));
         var tessellation = OptionBox(HeavenSettings.Tessellations, heaven.GetOption(HeavenSettings.TessellationKey, HeavenSettings.DefaultTessellation));
+        var resolution = OptionBox(Resolutions.All, heaven.GetOption(HeavenSettings.ResolutionKey, Resolutions.Default));
+        resolution.SelectedIndex = Resolutions.IndexOf(heaven.GetOption(HeavenSettings.ResolutionKey, Resolutions.Default)); // unknown → 1920x1080
+        _toolTip.SetToolTip(resolution, "Heaven's window size; a smaller one for legacy cards that don't run well at 1080p");
 
         void UpdateTessellation() => tessellation.Enabled = HeavenSettings.SupportsTessellation(api.Text);
         UpdateTessellation();
@@ -334,6 +400,7 @@ internal sealed partial class MainForm : Form
         api.SelectedIndexChanged += (_, _) => { UpdateTessellation(); Save(HeavenSettings.ApiKey, api); };
         quality.SelectedIndexChanged += (_, _) => Save(HeavenSettings.QualityKey, quality);
         tessellation.SelectedIndexChanged += (_, _) => Save(HeavenSettings.TessellationKey, tessellation);
+        resolution.SelectedIndexChanged += (_, _) => Save(HeavenSettings.ResolutionKey, resolution);
 
         var panel = OptionsPanel();
         panel.Controls.AddRange(
@@ -341,7 +408,8 @@ internal sealed partial class MainForm : Form
             OptionLabel("Heaven API"), api,
             OptionLabel("Quality"), quality,
             OptionLabel("Tessellation"), tessellation,
-            new Label { Text = "Set per GPU. 1920x1080 windowed, no AA, stereo 3D or multi-monitor.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 0) },
+            OptionLabel("Resolution"), resolution,
+            new Label { Text = "Set per GPU. Windowed, no AA, stereo 3D or multi-monitor.", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(12, 6, 0, 0) },
         ]);
         return panel;
 
@@ -477,6 +545,9 @@ internal sealed partial class MainForm : Form
             case StepStateEvent state:
                 _rows.FirstOrDefault(r => r.Config.Id == state.StepId)?.SetState(state.State);
                 break;
+            case GameReadyEvent:
+                _alerts.Play(AlertSound.GameReady);
+                break;
             case TemperatureEvent temperature:
                 ShowTemperature(temperature);
                 break;
@@ -557,6 +628,7 @@ internal sealed partial class MainForm : Form
         _temperatureSource?.Dispose();
         _account?.Dispose();
         StopSounds();
+        RestoreScreenDimmers();
     }
 
     // ---------------------------------------------------------------- config
@@ -649,6 +721,8 @@ internal sealed partial class MainForm : Form
         var exeChanged = exe != row.Config.ExePath;
         row.Config.ExePath = exe;
         row.Config.LocalFolder = folder;
+        if (exeChanged && id == "game")
+            FillGames(); // another Steam: which games it has installed
         RefreshTargets();
 
         // First launch: GPU-Z's path was not set at startup, so detect the card (model, PCIe lanes) once it is.
@@ -1497,11 +1571,12 @@ internal sealed partial class MainForm : Form
             row.SetState(StepState.Pending);
 
         var planned = _rows.Where(r => r.IsChecked)
-            .Select(r => new PlannedStep(CreateStep(r.Config.Id), r.Config))
+            .Select(r => new PlannedStep(CreateStep(r.Config), r.Config))
             .ToList();
         var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events);
         _runner = runner;
         SetRunning(true);
+        PauseScreenDimmers();
         _watchdog?.SetJob(runner.Abort);
 
         try
@@ -1517,6 +1592,7 @@ internal sealed partial class MainForm : Form
                 _ => "Failed: nothing saved to the synced folder.",
             };
             PlayJobEndSound(result);
+            ReportSteamOffline(result);
 
             var jobEnded = DateTime.UtcNow;
             await WriteJobResultsAsync(sheetCard, result);
@@ -1537,6 +1613,7 @@ internal sealed partial class MainForm : Form
         }
         finally
         {
+            RestoreScreenDimmers();
             _watchdog?.SetJob(null);
             _runner = null;
             SetRunning(false);
@@ -1545,13 +1622,43 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private IBenchmarkStep CreateStep(string id) => id switch
+    /// <summary>
+    /// Hides a screen dimmer's overlay (Dimmer) for the job: the screenshots and pixel checks copy the screen, so they
+    /// would come out dark. Shown again when the job ends, however it ends, or when the runner closes.
+    /// </summary>
+    private void PauseScreenDimmers()
+    {
+        try
+        {
+            _dimmerPause = ScreenDimmers.Pause();
+            if (_dimmerPause.Windows.Count > 0)
+                _console.Write(ConsoleLevel.Info, "app",
+                    $"Paused {string.Join(", ", _dimmerPause.Programs)}'s screen dimming for the job, so screenshots aren't darkened; it comes back when the job ends.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not pause the screen dimmer: {ex.Message}. Screenshots may come out dark.");
+        }
+    }
+
+    private void RestoreScreenDimmers()
+    {
+        if (_dimmerPause is not { } pause)
+            return;
+        _dimmerPause = null;
+        pause.Dispose();
+        if (pause.Windows.Count > 0 && !IsDisposed)
+            _console.Write(ConsoleLevel.Info, "app", $"{string.Join(", ", pause.Programs)}'s screen dimming is back.");
+    }
+
+    private IBenchmarkStep CreateStep(StepConfig config) => config.Id switch
     {
         "gpuz" => new GpuZStep(_dumpCard?.Name),
         "furmark" => new FurMarkStep(),
         "occt" => new OcctStep(),
         "heaven" => new HeavenStep(),
-        _ => throw new NotSupportedException($"Step '{id}' is not implemented yet."),
+        "game" => CreateGameStep(config),
+        _ => throw new NotSupportedException($"Step '{config.Id}' is not implemented yet."),
     };
 
     private void SetRunning(bool running)

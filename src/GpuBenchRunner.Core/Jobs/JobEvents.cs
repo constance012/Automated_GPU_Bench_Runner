@@ -31,3 +31,6 @@ public sealed record ConsoleEvent(DateTime Time, ConsoleLevel Level, string Sour
 public sealed record TimerEvent(string StepId, TimeSpan Remaining, TimeSpan Total) : JobEvent;
 
 public sealed record StepStateEvent(string StepId, StepState State) : JobEvent;
+
+/// <summary>The Game step's game has opened its window: time for the operator to run its benchmark (a chime plays).</summary>
+public sealed record GameReadyEvent(string StepId, string Game) : JobEvent;

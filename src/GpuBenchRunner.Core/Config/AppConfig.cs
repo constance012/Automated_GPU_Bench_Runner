@@ -50,7 +50,8 @@ public sealed class AppConfig
             if (string.IsNullOrWhiteSpace(step.Id))
                 errors.Add($"{label}: id is empty.");
             // exePath is checked per checked step by JobValidator: unticked steps may leave it empty.
-            if (string.IsNullOrWhiteSpace(step.WindowTitle))
+            // The Game step finds the game's window by its process, so it has no title to match.
+            if (string.IsNullOrWhiteSpace(step.WindowTitle) && !step.Id.Equals("game", StringComparison.OrdinalIgnoreCase))
                 errors.Add($"{label}: windowTitle is empty.");
             if (string.IsNullOrWhiteSpace(step.LocalFolder))
                 errors.Add($"{label}: localFolder is empty.");

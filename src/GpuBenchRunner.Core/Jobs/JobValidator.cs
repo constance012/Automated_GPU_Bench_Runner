@@ -6,6 +6,8 @@ namespace GpuBenchRunner.Core.Jobs;
 /// <summary>Checks everything Start needs. The form keeps Start disabled while this returns problems.</summary>
 public static class JobValidator
 {
+    public const string GameStepId = "game";
+
     public static IReadOnlyList<string> Validate(
         AppConfig config,
         CardInfo card,
@@ -38,6 +40,14 @@ public static class JobValidator
 
             if (string.IsNullOrWhiteSpace(step.LocalFolder))
                 problems.Add($"{step.DisplayName}: choose its output folder.");
+
+            if (step.Id.Equals(GameStepId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (Steam.SteamGames.Find(step.GetOption("game", string.Empty)) is null)
+                    problems.Add($"{step.DisplayName}: choose a game.");
+                if (string.IsNullOrWhiteSpace(step.GetOption("preset", string.Empty)))
+                    problems.Add($"{step.DisplayName}: save a graphics preset for the game (Save preset), then pick it.");
+            }
 
             if (string.IsNullOrWhiteSpace(card.Brand) || string.IsNullOrWhiteSpace(card.Model))
                 continue;

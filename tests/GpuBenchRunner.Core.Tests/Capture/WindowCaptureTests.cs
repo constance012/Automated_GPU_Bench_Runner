@@ -72,4 +72,19 @@ public sealed class WindowCaptureTests : IDisposable
         Assert.Equal("card.png", Path.GetFileName(file));
         Assert.Equal("new", File.ReadAllText(file));
     }
+
+    [Fact]
+    public void A_window_is_checked_for_cover_at_its_centre_and_near_each_corner()
+    {
+        var points = WindowCapture.CoverCheckPoints(new System.Drawing.Rectangle(100, 50, 1000, 500));
+
+        Assert.Equal(
+            [new(600, 300), new(300, 150), new(900, 150), new(300, 450), new(900, 450)],
+            points);
+        Assert.All(points, p => Assert.True(new System.Drawing.Rectangle(100, 50, 1000, 500).Contains(p)));
+    }
+
+    [Fact]
+    public void A_window_with_no_visible_area_has_nothing_to_check() =>
+        Assert.Empty(WindowCapture.CoverCheckPoints(System.Drawing.Rectangle.Empty));
 }

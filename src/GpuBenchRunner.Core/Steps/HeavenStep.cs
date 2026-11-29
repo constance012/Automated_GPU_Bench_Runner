@@ -34,11 +34,12 @@ public sealed class HeavenStep : IBenchmarkStep
         var api = config.GetOption(HeavenSettings.ApiKey, HeavenSettings.DefaultApi);
         var quality = config.GetOption(HeavenSettings.QualityKey, HeavenSettings.DefaultQuality);
         var tessellation = config.GetOption(HeavenSettings.TessellationKey, HeavenSettings.DefaultTessellation);
+        var resolution = config.GetOption(HeavenSettings.ResolutionKey, Config.Resolutions.Default);
 
         // Heaven is not DPI-aware: on a scaled display (e.g. a TV at 150%) Windows would stretch its 1920x1080 window
         // to 2880x1620 and the results dialog would land off-screen. The compatibility layer makes it use real pixels.
-        StepProcess.Start(context, HeavenSettings.BuildArgs(api, quality, tessellation), StepProcess.HighDpiAwareLayer);
-        context.Info($"Settings: {api}, quality {quality}, tessellation {(HeavenSettings.SupportsTessellation(api) ? tessellation : "Disabled (DirectX 9)")}.");
+        StepProcess.Start(context, HeavenSettings.BuildArgs(api, quality, tessellation, resolution), StepProcess.HighDpiAwareLayer);
+        context.Info($"Settings: {resolution} windowed, {api}, quality {quality}, tessellation {(HeavenSettings.SupportsTessellation(api) ? tessellation : "Disabled (DirectX 9)")}.");
         return Task.CompletedTask;
     }
 
@@ -70,6 +71,14 @@ public sealed class HeavenStep : IBenchmarkStep
         {
             await context.WaitWatchingAsync(PollInterval, cancellationToken).ConfigureAwait(false);
 
+            // The check reads the screen: a window on top (the runner's form after a click, a pop-up) would hide the
+            // results dialog until the time limit, so Heaven is brought back to the front first.
+            if (!WindowCapture.IsInFront(context.MainWindow))
+            {
+                context.BringToFront();
+                await Task.Delay(WindowCapture.DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
+            }
+
             using (var frame = WindowCapture.CaptureBitmap(context.MainWindow))
                 _dialog = HeavenResults.FindDialog(frame);
 
@@ -87,7 +96,7 @@ public sealed class HeavenStep : IBenchmarkStep
     public async Task<string> CaptureAsync(StepContext context, CancellationToken cancellationToken)
     {
         context.ThrowIfCrashed();
-        WindowCapture.BringToFront(context.MainWindow);
+        context.BringToFront();
         await Task.Delay(WindowCapture.DefaultSettleDelay, cancellationToken).ConfigureAwait(false);
 
         using var frame = WindowCapture.CaptureBitmap(context.MainWindow, out var screenBounds);

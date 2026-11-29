@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (in progress).
 
 ## Git workflow
 
@@ -85,14 +85,17 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
-  `HeavenStep`). `InputSender` (Capture/)
+  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), Steam and its games (`Steam/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  `HeavenStep`, `GameStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
   LibreHardwareMonitor temperature source (`Hardware/`, kept out of Core). `ApplicationHighDpiMode=PerMonitorV2`
   in its csproj is what makes captures use physical pixels — don't remove it.
   `app.ico` (16x16 pixel art at 16–256 px, nearest-neighbour multiples) is the exe icon (`ApplicationIcon`) and is
-  embedded for the form, since the exe's own icon only yields 32 px.
+  embedded for the form, since the exe's own icon only yields 32 px. Under the Card box a `TabControl` holds the
+  Steps tab (header + `StepRow`s + their options lines; selected at start) and the Tools tab (TeraBox, Afterburner,
+  inventory sheet, Sound rows), both on the same 9-column `GridTable`; `FitTabs` sizes the tabs to the taller tab's
+  content (on load, DPI change and resize) and the console row takes the rest. New tool rows go on the Tools tab.
 - **GpuBenchRunner.Upload** (`net8.0`) holds `TeraBoxClient` and `IUploader` (unused): the TeraBox desktop client's
   folder backup does the upload and the app only starts the client (`teraBox.clientExePath`). No Playwright/web upload.
   TeraBox is `terabox.exe` (launcher) + `teraboxunite.exe` (app); it counts as running when a process from the client's
@@ -152,12 +155,34 @@ warning breaks the build.
   (`ForJob`: passed; failed, OCCT VRAM errors included; watchdog abort = siren; Cancel = none) every
   `jobEndRepeatSeconds`/`abortRepeatSeconds` until `Acknowledge` or `repeatMinutes`. The form acknowledges on any click
   or key in it (`AcknowledgeFilter`, an `IMessageFilter`) and at Start. The watchdog's `TemperatureWarningEvent` (once per
-  job, with its console warning) plays the beeps; a sheet write plays the soft chime. `WasapiSoundOutput` (NAudio.Wasapi,
+  job, with its console warning) plays the beeps; a sheet write plays the soft chime; the Game step's `GameReadyEvent` plays GameReady. `WasapiSoundOutput` (NAudio.Wasapi,
   shared mode) looks the device up for every sound, resamples to the device's mix format and spreads mono to its
   channels. The bench's sound goes to the TV over the tested card's HDMI audio, so `sounds.outputDevice` is the name
   without the driver in brackets (`AudioDeviceNames.WithoutDriver`) and is matched again behind every card; missing →
   console warning at startup and before a job, Windows' default plays. `SoundSampleExport` (skipped unless
   `GPUBENCHRUNNER_SOUND_SAMPLES` names a full path) writes the WAVs to try on the bench.
+- **Game benchmark** (Core `Steam/`, `Steps/GameStep.cs`, v1.3.0; App `MainForm.Game.cs`): the optional fifth step
+  (`optional: true`, off by default) runs Tomb Raider (2013), Rise or Shadow of the Tomb Raider (`SteamGames`: short
+  name `TR2013`/`RotTR`/`SotTR` = the `game` option and `{game}` token, app ID, exe, HKCU graphics key). Its `exePath` is
+  Steam's exe (`SteamLibrary.FindSteamExe`, from `HKCU\Software\Valve\Steam`); games are found through
+  `libraryfolders.vdf` + `appmanifest_<id>.acf` (`Vdf` parser). Launch: `SteamClient.EnsureOfflineAsync` (already
+  `WantsOfflineMode` 1 → only start Steam; else `steam.exe -shutdown`, wait, `SteamLoginUsers.SetOffline` on the
+  MostRecent account, backup `loginusers.vdf.bak` in the data folder, `steam.exe -silent`, wait for its
+  `ActiveProcess\pid` (its `ActiveUser` stays 0 offline) plus 15 s when the runner started it), then the preset (`GamePreset`, saved in `game-presets.json` by the form's Save preset
+  from the game's registry key, minus resolution/window/monitor/adapter values) and the resolution drop-down's
+  `FullscreenWidth`/`FullscreenHeight` are written, and the exe starts with `-nolauncher` (SotTR also
+  `-nodriverwarning`) and `SteamAppId`/`SteamGameId` in its environment, which skips Steam's restart check (without
+  it the exe hands itself to Steam, which asks to confirm the argument). Steam runs as administrator on the bench
+  (compatibility flag), so the game must too: started unelevated it shows "cannot be started while Steam is not
+  running" (a `#32770` dialog, which fails the step with its text). Window up → `GameReadyEvent` → the GameReady
+  chime. WaitDone waits for the game's exit (an exit is the normal end, not a crash) up to `durationSeconds` (900),
+  then closes it. Capture copies the last `<exe>_yyyy_MM_dd_HH_mm_ss_fff.<ext>` saved since the start from
+  Afterburner's `ScreenCaptureFolder` (`AfterburnerScreenshots`, PNG converted) to staging; `ISavedStep.OnSaved`
+  deletes the source once moved. Folder `localFolder` (the master folder) + `{game} Benchmark\{brand}` (subfolder
+  templates may have several levels), file `{brand}_{model}_{variant}_{suffix}_{game}_Benchmark_{preset}`. An optional
+  step's failure (`StepConfig.Optional`) fails only that step: `JobRunner` goes on and moves the others' PNGs; abort
+  and Cancel still stop the job. It ticks no sheet column (`ForStep` null) and isn't in `StabilitySteps`. After a job
+  that ran it the console says Steam was left offline.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -195,20 +220,28 @@ files an older runner left next to the exe, never overwriting. The form writes s
 the local file (`SetLocalStepValue` / `SetLocalValue`), never a full snapshot, so example changes still reach
 existing installs. The App csproj copies only the example next to the exe under `config/`, and the example
 is copied into the test output too. `ConfigExampleTests` asserts the example config validates and produces the
-four spec output paths — update those tests when changing the example. JSON is camelCase with string enums, and
+spec output paths (each game's too) — update those tests when changing the example. JSON is camelCase with string enums, and
 comments/trailing commas are allowed. `steps` is an ordered list (order = run order), looked up by `id`
-(`gpuz`, `furmark`, `occt`, `heaven`).
+(`gpuz`, `furmark`, `occt`, `heaven`, `game`).
 
 ### Capture
 
 `WindowFinder` enumerates visible top-level windows and matches titles via `WindowTitleMatcher`
 (`Contains`/`Equals`/`Regex`, case-insensitive). `WindowCapture` restores the window, forces it to the foreground
-(`SetForegroundWindow`, falling back to `AttachThreadInput`), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
+and checks it (`BringToFront`, up to 6 tries in ~2.5 s: `SetForegroundWindow`, then `AttachThreadInput`, then an Alt
+tap that lifts the focus lock plus a topmost/not-topmost raise; done when `IsInFront`: it has the focus and
+`WindowFromPoint` at its centre and near each corner is the window itself; `StepContext.BringToFront` warns once
+when it fails; Heaven's results check re-focuses Heaven before each look, since a covered dialog is never seen), reads `DWMWA_EXTENDED_FRAME_BOUNDS` (no invisible
 resize border), clips to the monitor's work area (`ClipToWorkArea`: no taskbar or off-screen strip for
 screen-sized windows), waits a settle delay, then `CopyFromScreen`. It captures what is on screen, so 3D apps must
 run windowed and unobscured; a borderless window the size of the screen (e.g. FurMark `--title-bar 0`) captures a
 stale frame, so don't use that. An existing file is deleted before saving so the extension is always lowercase `.png`
 (Windows keeps the old name's case on overwrite). Win32 P/Invoke declarations are centralized in `Capture/NativeMethods.cs`.
+Screen dimmers (Dimmer 2.0.1: a WPF window per monitor, extended style layered + transparent + topmost = 0x80028, 56 %
+leaves 44 % brightness) darken every `CopyFromScreen`: `ScreenDimmers.IsDimmingOverlay` (those three styles, covering
+≥ 90 % of its monitor, another process) finds them and the form hides them (`SW_HIDE`) for the whole job
+(`DimmerPause`, shown again with `SW_SHOWNA` in the job's `finally` and on close); hiding them only per capture would
+flicker every 2 s during Heaven. Checked on this PC: Dimmer doesn't re-show them by itself.
 
 ## Benchmark specifics (from the spec)
 
@@ -250,11 +283,13 @@ stale frame, so don't use that. An existing file is deleted before saving so the
   staging output. Test OCCT changes with short runs and low VRAM %.
 - Heaven 4.0: `Heaven.exe` (cwd `bin`, `__COMPAT_LAYER=HighDpiAware` so Windows doesn't stretch its 1920x1080 window
   on a scaled display; `StepProcess.HighDpiAwareLayer`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
-  step's `args` (1920x1080 windowed `-video_mode 6`, no AA/stereo/multi-monitor), `-video_app` and the
-  `QUALITY_*`/`TESSELLATION_*` extern defines from the form (`HeavenSettings`; DirectX 9 forces
-  `TESSELLATION_DISABLED`). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
+  step's `args` (windowed, no AA/stereo/multi-monitor), then from the form `-video_mode` (`HeavenSettings.VideoModeArgs`:
+  the launcher's 16:9 modes 0–7 = 640x360…2560x1440, any other size `-video_mode -1 -video_width W -video_height H`;
+  `resolution` option, 1920x1080 by default), `-video_app` and the `QUALITY_*`/`TESSELLATION_*` extern defines
+  (`HeavenSettings`; DirectX 9 forces `TESSELLATION_DISABLED`). Heaven and the Game step share `Config.Resolutions`
+  (16:9 from 640x360 to 3840x2160; the small ones are for legacy cards that struggle at 1080p). Window "Unigine Heaven Benchmark 4.0 Basic (Direct3D11)"; 15 s load, F9 via SendInput
   (PostMessage also works), 26 scenes ≈ 4.5 min. `HeavenResults` finds the results dialog by its frame (light edge,
-  dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre; the PNG is the dialog + 15 px
+  dark navy (22,37,48) band, slate (48,75,92) panel) scanning out from the centre, at 1.0, then 1.05–1.2, then 0.95–0.3 of those colours (the hue holds, the brightness varies: a 1440p PC behind a Parsec virtual display drew it at ~45 %, band (10,16,21), panel (21,33,40)); the PNG is the dialog + 15 px
   margin, extended up to the top of the 3D view (client area; `cropTop` option) to include the Afterburner overlay.
 - Watchdog: LibreHardwareMonitor; warn above 85 °C, abort above 95 °C. It reads the "GPU Core" temperature of every
   GPU except integrated ones (`GpuReadings.Watched`: the iGPU names come from the GPU-Z dump; without a dump Intel GPUs
@@ -273,7 +308,7 @@ stale frame, so don't use that. An existing file is deleted before saving so the
 
 ## Releases
 
-One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels), plus a patch release for a
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels, `v1.2.0` = sound alerts), plus a patch release for a
 fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
@@ -283,7 +318,7 @@ zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, TeraBox
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, `game-presets.json`, Steam's `loginusers.vdf`, TeraBox
 cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
 small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.

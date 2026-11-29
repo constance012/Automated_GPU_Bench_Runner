@@ -13,6 +13,7 @@ public sealed class StepContext
     private readonly IProgress<JobEvent>? _events;
     private readonly ICrashProbe _probe;
     private DateTime? _hungSince;
+    private bool _frontWarned;
 
     public StepContext(
         CardInfo card,
@@ -69,6 +70,34 @@ public sealed class StepContext
     public void Warn(string message) => Report(ConsoleLevel.Warning, message);
 
     public void Error(string message) => Report(ConsoleLevel.Error, message);
+
+    /// <summary>
+    /// Brings <paramref name="window"/> (the main window by default) to the front, uncovered, before a screenshot or a
+    /// pixel check, which read the screen and would otherwise read whatever lies on top. A failure is a console
+    /// warning (once until it works again), and the caller goes on.
+    /// </summary>
+    public bool BringToFront(IntPtr? window = null)
+    {
+        var handle = window ?? MainWindow;
+        if (handle == IntPtr.Zero)
+            return false;
+        if (Capture.WindowCapture.BringToFront(handle))
+        {
+            _frontWarned = false;
+            return true;
+        }
+
+        if (!_frontWarned)
+        {
+            _frontWarned = true;
+            Warn($"Could not bring {Config.DisplayName}'s window to the front: another window may cover it, so the screenshot may miss it.");
+        }
+
+        return false;
+    }
+
+    /// <summary>Sends any event to the form (the Game step's <see cref="GameReadyEvent"/>).</summary>
+    public void Report(JobEvent jobEvent) => _events?.Report(jobEvent);
 
     public void ReportCountdown(TimeSpan remaining, TimeSpan total) =>
         _events?.Report(new TimerEvent(Config.Id, remaining, total));

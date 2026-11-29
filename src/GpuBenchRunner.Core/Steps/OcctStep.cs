@@ -300,7 +300,7 @@ public sealed class OcctStep : IBenchmarkStep
         for (var cancelClicks = 0; ; cancelClicks++)
         {
             context.ThrowIfCrashed();
-            WindowCapture.BringToFront(context.MainWindow);
+            context.BringToFront();
             Thread.Sleep(300);
             var frame = WindowCapture.CaptureBitmap(context.MainWindow);
             if (!OcctLayout.IsUpdateDialogShown(frame, ScaleOf(context), WindowCapture.GetVisibleBounds(context.MainWindow).Size))
