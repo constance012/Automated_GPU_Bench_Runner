@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (done, `v1.3.0`) → v1.3.1 quality of life (in progress).
 
 ## Git workflow
 
@@ -308,7 +308,7 @@ flicker every 2 s during Heaven. Checked on this PC: Dimmer doesn't re-show them
 
 ## Releases
 
-One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels, `v1.2.0` = sound alerts), plus a patch release for a
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels, `v1.2.0` = sound alerts, `v1.3.0` = Steam game benchmark), plus a patch release for a
 fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
