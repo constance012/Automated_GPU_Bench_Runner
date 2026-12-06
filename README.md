@@ -130,6 +130,10 @@ Around the steps (v1.3.1):
 - **Card**: the loaded card's **Cooler** drop-down offers the choices of the sheet's own drop-down on that cell and
   writes a change to the sheet at once (picking Passive unticks FurMark for that card). Before a job, the runner asks
   (Start anyway or cancel) when GPU-Z's GPU differs from the Model, or the card runs on fewer PCIe lanes than it supports.
+- **Lookup** (next to Detect, once GPU-Z has detected the card): opens the card in TechPowerUp's database the way
+  GPU-Z's own Lookup does, the board's page when TechPowerUp has it, otherwise the GPU's. That link carries a checksum
+  only GPU-Z makes, so the runner opens GPU-Z on the card for a moment and presses its Lookup button; when that can't be
+  done it opens TechPowerUp's search for the model instead.
 - **GPU temperature**: also shows the GPU's usage and fan speed; with several GPUs a drop-down picks the one shown
   (Hottest by default; the watchdog always acts on the hottest).
 - **Job logs**: each job's console lines go to `%LocalAppData%\GpuBenchRunner\logs\<time> <card>\log.txt`, with any
