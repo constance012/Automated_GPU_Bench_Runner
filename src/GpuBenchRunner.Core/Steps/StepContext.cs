@@ -20,10 +20,12 @@ public sealed class StepContext
         StepConfig config,
         string stagingRoot,
         IProgress<JobEvent>? events = null,
-        ICrashProbe? probe = null)
+        ICrashProbe? probe = null,
+        string? diagnosticsFolder = null)
     {
         Card = card;
         Config = config;
+        DiagnosticsFolder = diagnosticsFolder;
         _events = events;
         _probe = probe ?? CrashProbe.Instance;
         FinalPath = config.BuildOutputPath(card);
@@ -31,6 +33,9 @@ public sealed class StepContext
     }
 
     public CardInfo Card { get; }
+
+    /// <summary>The job's log folder, where a check saves what it saw when it gives up; null saves next to the staged PNG.</summary>
+    public string? DiagnosticsFolder { get; }
 
     public StepConfig Config { get; }
 
@@ -94,6 +99,27 @@ public sealed class StepContext
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Saves <paramref name="frame"/> (what a check last looked at before giving up) as <c>&lt;step&gt;-&lt;name&gt;</c> in
+    /// the job's log folder, and says so in the console. Returns the path, or a note when saving failed; never throws.
+    /// </summary>
+    public string SaveDiagnostic(System.Drawing.Bitmap frame, string name)
+    {
+        try
+        {
+            var folder = DiagnosticsFolder ?? Path.GetDirectoryName(OutputPath) ?? ".";
+            var path = Path.Combine(folder, $"{Config.Id}-{name}");
+            Capture.WindowCapture.PrepareTarget(path);
+            frame.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            Warn($"Saved what the check last saw: {path}");
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException or ArgumentException)
+        {
+            return $"(could not save a screenshot: {ex.Message})";
+        }
     }
 
     /// <summary>Sends any event to the form (the Game step's <see cref="GameReadyEvent"/>).</summary>

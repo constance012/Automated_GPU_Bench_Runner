@@ -122,7 +122,8 @@ public sealed class OcctStep : IBenchmarkStep
             }
         }
 
-        throw new TimeoutException("OCCT's support pop-up did not close after clicking its START.");
+        var seen = SaveDebugFrame(context, "popup-not-closed.png");
+        throw new TimeoutException($"OCCT's support pop-up did not close after clicking its START. What OCCT showed: {seen}");
     }
 
     public async Task WaitDoneAsync(StepContext context, CancellationToken cancellationToken)
@@ -162,7 +163,7 @@ public sealed class OcctStep : IBenchmarkStep
 
             if (DateTime.UtcNow > deadline)
             {
-                var debug = SaveDebugFrame(context, "occt-not-finished.png");
+                var debug = SaveDebugFrame(context, "not-finished.png");
                 var what = expanded ? "did not show the test as finished" : "kept its status panel collapsed";
                 throw new TimeoutException($"OCCT {what}. What OCCT showed: {debug}");
             }
@@ -279,11 +280,8 @@ public sealed class OcctStep : IBenchmarkStep
     {
         try
         {
-            var path = Path.Combine(Path.GetDirectoryName(context.OutputPath) ?? ".", name);
             using var frame = Capture(context);
-            WindowCapture.PrepareTarget(path);
-            frame.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-            return path;
+            return context.SaveDiagnostic(frame, name);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

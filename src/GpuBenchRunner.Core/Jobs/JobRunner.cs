@@ -55,6 +55,7 @@ public sealed class JobRunner
     private readonly string _stagingRoot;
     private readonly IProgress<JobEvent>? _events;
     private readonly ICrashProbe? _probe;
+    private readonly string? _diagnosticsFolder;
     private readonly CancellationTokenSource _abort = new();
     private readonly Dictionary<string, StepResult> _results = new(StringComparer.OrdinalIgnoreCase);
     private string? _abortReason;
@@ -65,7 +66,8 @@ public sealed class JobRunner
         CardInfo card,
         string stagingRoot,
         IProgress<JobEvent>? events = null,
-        ICrashProbe? probe = null)
+        ICrashProbe? probe = null,
+        string? diagnosticsFolder = null)
     {
         if (string.IsNullOrWhiteSpace(stagingRoot))
             throw new ArgumentException("Staging folder is empty.", nameof(stagingRoot));
@@ -75,6 +77,7 @@ public sealed class JobRunner
         _stagingRoot = stagingRoot;
         _events = events;
         _probe = probe;
+        _diagnosticsFolder = diagnosticsFolder;
     }
 
     /// <summary>
@@ -134,7 +137,7 @@ public sealed class JobRunner
             StepContext context;
             try
             {
-                context = new StepContext(_card, config, _stagingRoot, _events, _probe);
+                context = new StepContext(_card, config, _stagingRoot, _events, _probe, _diagnosticsFolder);
             }
             catch (Exception ex) when (ex is ArgumentException or FileNameTemplateException)
             {
