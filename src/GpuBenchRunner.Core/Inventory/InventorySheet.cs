@@ -148,6 +148,9 @@ public sealed class InventorySheet
     public static bool IsTicked(string cell) =>
         cell.Trim().Equals("TRUE", StringComparison.OrdinalIgnoreCase) || cell.Trim() == "1";
 
+    /// <summary>The card's Cooler Condition cell, e.g. <c>'MAIN LIST'!L57</c>.</summary>
+    public string CoolerCell(int rowNumber) => Range(_config.Columns.Cooler, rowNumber);
+
     private string Range(string column, int rowNumber) =>
         $"{TabRange(_config.SheetName)}!{ColumnLetters(_columns[column.Trim()])}{rowNumber}";
 
