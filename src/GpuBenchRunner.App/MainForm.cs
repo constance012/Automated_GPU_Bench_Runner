@@ -82,6 +82,8 @@ internal sealed partial class MainForm : Form
     private TableLayoutPanel? _stepsTable;
     private TableLayoutPanel? _toolsTable;
     private DimmerPause? _dimmerPause;
+    private JobLog? _jobLog;
+    private readonly Button _openLog = new() { Text = "Open log", Width = 110, Height = 34, Enabled = false };
     private bool _closeAfterJob;
 
     public MainForm()
@@ -169,7 +171,7 @@ internal sealed partial class MainForm : Form
         root.Controls.Add(consoleBox, 0, 2);
 
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        bottom.Controls.AddRange([_start, _cancel, _countdown, _problems]);
+        bottom.Controls.AddRange([_start, _cancel, _openLog, _countdown, _problems]);
         _countdown.Margin = new Padding(16, 8, 16, 0);
         _problems.Margin = new Padding(8, 10, 0, 0);
         root.Controls.Add(bottom, 0, 3);
@@ -491,6 +493,10 @@ internal sealed partial class MainForm : Form
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
+        _openLog.Click += (_, _) => OpenLatestLog();
+        _toolTip.SetToolTip(_openLog, "Open the last job's log (the runner keeps the last 10 jobs' logs)");
+        _console.LineWritten += line => _jobLog?.Write(line);
+        _openLog.Enabled = JobLog.Latest(LogsFolder) is not null;
 
         _cardSuggestions = new SuggestionList<CardSummary>(_cardId, this, c => c.CardId, c => [c.Model, c.Condition]);
         _cardId.TextChanged += (_, _) => OnCardIdChanged();
@@ -519,6 +525,7 @@ internal sealed partial class MainForm : Form
         _console.Write(ConsoleLevel.Info, "app",
             $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)} in {AppInfo.SinceStart.TotalSeconds:0.0} s.");
         await Task.Yield(); // let the form paint before the rest
+        RestoreDimmersAfterCrash();
         if (!AppInfo.IsElevated)
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
 
@@ -1576,7 +1583,8 @@ internal sealed partial class MainForm : Form
         var planned = _rows.Where(r => r.IsChecked)
             .Select(r => new PlannedStep(CreateStep(r.Config), r.Config))
             .ToList();
-        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events);
+        StartJobLog(card);
+        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events, diagnosticsFolder: _jobLog?.Folder);
         _runner = runner;
         SetRunning(true);
         PauseScreenDimmers();
@@ -1617,11 +1625,57 @@ internal sealed partial class MainForm : Form
         finally
         {
             RestoreScreenDimmers();
+            StopJobLog();
             _watchdog?.SetJob(null);
             _runner = null;
             SetRunning(false);
             if (_closeAfterJob)
                 Close();
+        }
+    }
+
+    /// <summary>The job logs' folder: the last <see cref="JobLog.Keep"/> jobs, each in its own folder.</summary>
+    private string LogsFolder => Path.Combine(_userDir, "logs");
+
+    /// <summary>Starts the job's log, named after its start and the card (Card ID when loaded, then brand and model).</summary>
+    private void StartJobLog(CardInfo card)
+    {
+        try
+        {
+            var label = string.Join(' ', new[] { _loadedCard?.CardId, card.Brand, card.Model, card.Variant, card.Suffix }
+                .Where(s => !string.IsNullOrWhiteSpace(s)));
+            _jobLog = JobLog.Start(LogsFolder, DateTime.Now, label);
+            _console.Write(ConsoleLevel.Info, "app", $"Job log: {_jobLog.FilePath}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _jobLog = null;
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not start the job's log: {ex.Message}");
+        }
+    }
+
+    private void StopJobLog()
+    {
+        _jobLog?.Dispose();
+        _jobLog = null;
+        _openLog.Enabled = JobLog.Latest(LogsFolder) is not null;
+    }
+
+    private void OpenLatestLog()
+    {
+        if (JobLog.Latest(LogsFolder) is not { } log)
+        {
+            _console.Write(ConsoleLevel.Info, "app", "No job has been logged yet.");
+            return;
+        }
+
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(log) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not open {log}: {ex.Message}");
         }
     }
 
@@ -1633,7 +1687,7 @@ internal sealed partial class MainForm : Form
     {
         try
         {
-            _dimmerPause = ScreenDimmers.Pause();
+            _dimmerPause = ScreenDimmers.Pause(DimmerRecordPath);
             if (_dimmerPause.Windows.Count > 0)
                 _console.Write(ConsoleLevel.Info, "app",
                     $"Paused {string.Join(", ", _dimmerPause.Programs)}'s screen dimming for the job, so screenshots aren't darkened; it comes back when the job ends.");
@@ -1642,6 +1696,18 @@ internal sealed partial class MainForm : Form
         {
             _console.Write(ConsoleLevel.Warning, "app", $"Could not pause the screen dimmer: {ex.Message}. Screenshots may come out dark.");
         }
+    }
+
+    /// <summary>Where the runner notes a dimmer's hidden windows during a job, to show them again after a crash.</summary>
+    private string DimmerRecordPath => Path.Combine(_userDir, "hidden-dimmers.json");
+
+    /// <summary>At startup: shows a dimmer's windows that a crashed or killed runner left hidden.</summary>
+    private void RestoreDimmersAfterCrash()
+    {
+        var restored = ScreenDimmers.RestoreAfterCrash(DimmerRecordPath);
+        if (restored.Count > 0)
+            _console.Write(ConsoleLevel.Warning, "app",
+                $"The runner closed during a job without bringing back {string.Join(", ", restored)}'s screen dimming; it is back now.");
     }
 
     private void RestoreScreenDimmers()
