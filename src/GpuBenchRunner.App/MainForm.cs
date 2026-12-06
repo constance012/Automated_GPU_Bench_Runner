@@ -40,7 +40,7 @@ internal sealed partial class MainForm : Form
     private readonly Label _usage = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = string.Empty };
 
     /// <summary>Which GPU the box shows: Hottest (the default) or one by its label; greyed out with one GPU.</summary>
-    private readonly ComboBox _gpuPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280, Enabled = false };
+    private readonly ComboBox _gpuPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Enabled = false };
     private const string HottestGpu = "Hottest";
     private TemperatureEvent? _lastTemperature;
     private readonly TextBox _teraBoxPath = new() { Dock = DockStyle.Fill };
@@ -198,7 +198,7 @@ internal sealed partial class MainForm : Form
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         var card = new GroupBox { Text = "Card", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 5 };
+        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
 
         // Card ID + Load fill the fields below from the inventory sheet; optional, a typed card works too.
         fields.Controls.Add(new Label { Text = "Card ID", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 6, 3) }, 0, 0);
@@ -212,13 +212,12 @@ internal sealed partial class MainForm : Form
         AddField(fields, 1, 0, "Brand", _brand);
         AddField(fields, 1, 2, "Model", _model);
         AddField(fields, 2, 0, "Variant", _variant);
-        AddField(fields, 2, 2, "Suffix", _suffix);
-
-        // The loaded card's Cooler Condition sits after Suffix, so the Card ID row stays short and the form narrow
-        // enough for the GPU box beside it.
-        var coolerCell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-        coolerCell.Controls.AddRange([_coolerLabel, _cooler]);
-        fields.Controls.Add(coolerCell, 4, 2);
+        // The loaded card's Cooler Condition shares Suffix's cell, right after it, so the Card ID row stays short and
+        // the Card box narrow enough for the GPU box beside it.
+        var suffixCell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        _suffix.Margin = new Padding(3);
+        suffixCell.Controls.AddRange([_suffix, _coolerLabel, _cooler]);
+        AddField(fields, 2, 2, "Suffix", suffixCell);
         var detectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         detectRow.Controls.AddRange([_detect, _lookup, _detected]);
         _detected.Margin = new Padding(8, 8, 0, 0);
