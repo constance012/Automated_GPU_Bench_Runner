@@ -183,6 +183,21 @@ warning breaks the build.
   step's failure (`StepConfig.Optional`) fails only that step: `JobRunner` goes on and moves the others' PNGs; abort
   and Cancel still stop the job. It ticks no sheet column (`ForStep` null) and isn't in `StabilitySteps`. After a job
   that ran it the console says Steam was left offline.
+- **Quality of life** (v1.3.1): `PixelReader` (Capture/) copies a frame's pixels once (LockBits), shared per bitmap
+  through a `ConditionalWeakTable`, so FurMarkPanel/OcctLayout/HeavenResults no longer call `Bitmap.GetPixel` (2–3×
+  faster; a read frame must not be drawn on). The form appears first: `OnLoadedAsync` runs on `Shown` and the sound
+  device list fills there (ReadyToRun and an uncompressed single file were measured and not worth it: ~0.1 s for a
+  2.3× larger exe). `JobLog` (Jobs/) keeps `logs\<yyyy-MM-dd HH-mm-ss> <card>\log.txt` for the last 10 jobs (fed by
+  `ConsoleView.LineWritten` while a job runs); `StepContext.SaveDiagnostic` writes `<step>-<name>.png` there when a check
+  gives up (`JobRunner`'s `diagnosticsFolder`). `JobRunner` takes `carried` steps (`CarriedStep`: a failed job's
+  passed steps, `Passed` after a run) for Rerun failed: staging isn't cleared and their PNGs move with the rerun's;
+  `CanRerun` only for `JobOutcome.Failed`. `StepSets` (Config/) has six ready-made sets plus `step-sets.json`; ticks
+  persist as each step's `enabled`. `CardCheck` (GpuZ/) gives the reasons asked at Start (model words compared without
+  vendor words or memory sizes; narrower PCIe link). `InventoryService.CoolerChoicesAsync`/`WriteCoolerAsync` read the
+  cell's `ONE_OF_LIST` data validation (`ISheetsApi.GetChoicesAsync`, spreadsheets.get with grid data) and write the
+  value. `GpuReading` carries `LoadPercent`/`FanRpm`/`FanPercent` and `TemperatureEvent.Readings` every GPU for the
+  form's GPU drop-down. `ScreenDimmers.Pause(recordPath)` notes hidden windows in `hidden-dimmers.json`;
+  `RestoreAfterCrash` shows them at the next start when the same process still owns them.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -279,8 +294,8 @@ flicker every 2 s during Heaven. Checked on this PC: Dimmer doesn't re-show them
   VRAM errors (still saved, warning logged), scrolls the hardware bar right with tilt-wheel scrolls until
   the scroll thumb (105,105,108, row y 140) touches the track's right end (up to 3 tries; no thumb = bar fits),
   parks the mouse on the title bar (no tooltip) and crops from the bar's last separator (25,26,32; 2 px, 3 px at 150%, possibly a blended edge at 125%) to the right edge, below the 35 px title bar.
-  Pixel checks always bring OCCT to the front first. If it never finishes, `occt-not-finished.png` is saved next to the
-  staging output. Test OCCT changes with short runs and low VRAM %.
+  Pixel checks always bring OCCT to the front first. If it never finishes, `occt-not-finished.png` is saved in the
+  job's log folder. Test OCCT changes with short runs and low VRAM %.
 - Heaven 4.0: `Heaven.exe` (cwd `bin`, `__COMPAT_LAYER=HighDpiAware` so Windows doesn't stretch its 1920x1080 window
   on a scaled display; `StepProcess.HighDpiAwareLayer`) with the args the launcher (`data\launcher\js`) builds: fixed part in the
   step's `args` (windowed, no AA/stereo/multi-monitor), then from the form `-video_mode` (`HeavenSettings.VideoModeArgs`:
@@ -318,7 +333,7 @@ zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, `game-presets.json`, Steam's `loginusers.vdf`, TeraBox
+Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, `game-presets.json`, `step-sets.json`, `hidden-dimmers.json`, job logs, Steam's `loginusers.vdf`, TeraBox
 cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
 small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.
