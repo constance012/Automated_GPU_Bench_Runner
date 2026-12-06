@@ -291,16 +291,20 @@ internal sealed partial class MainForm : Form
     private void BuildSteps(TableLayoutPanel table)
     {
 
+        var setLine = BuildStepSetLine();
+        table.Controls.Add(setLine, 0, 0);
+        table.SetColumnSpan(setLine, 9);
+
         string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State", "Passed"];
         for (var i = 0; i < headers.Length; i++)
         {
             var header = new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) };
-            table.Controls.Add(header, i, 0);
+            table.Controls.Add(header, i, 1);
             if (headers[i] == "Passed")
                 _toolTip.SetToolTip(header, "The step's checkbox in the inventory sheet for the loaded card (POST?, Stress Test?, VRAM Test?, Benchmark?)");
         }
 
-        var rowIndex = 1;
+        var rowIndex = 2;
         foreach (var step in _config.Steps)
         {
             var implemented = ImplementedSteps.Contains(step.Id, StringComparer.OrdinalIgnoreCase);
@@ -475,6 +479,8 @@ internal sealed partial class MainForm : Form
             row.Check.CheckedChanged += (_, _) =>
             {
                 row.UpdateEnabled(_runner is not null);
+                RememberTick(row);
+                ShowMatchingSet();
                 RefreshTargets();
             };
             row.ExePath.Leave += (_, _) => SaveStepSettings(row);
@@ -494,6 +500,7 @@ internal sealed partial class MainForm : Form
         UpdateTeraBoxOpen();
         WireAfterburner();
         WireSounds();
+        WireStepSets();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
         _rerun.Click += async (_, _) => await StartJobAsync(_rerunPlan);
@@ -1411,7 +1418,17 @@ internal sealed partial class MainForm : Form
 
         if (card.IsPassive && _rows.FirstOrDefault(r => r.Config.Id == "furmark") is { } furmark && furmark.Check.Checked)
         {
-            furmark.Check.Checked = false;
+            // For this card only: the remembered ticks keep FurMark for the next card.
+            _notRemembering = true;
+            try
+            {
+                furmark.Check.Checked = false;
+            }
+            finally
+            {
+                _notRemembering = false;
+            }
+
             _console.Write(ConsoleLevel.Warning, "furmark",
                 "Passive cooler: FurMark is unticked so its load doesn't overheat the card. Ticking it again asks to confirm at Start.");
         }
@@ -1777,13 +1794,14 @@ internal sealed partial class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
-        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId })
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId, _stepSet, _saveStepSet })
             field.Enabled = !running;
         UpdateTeraBoxOpen();
         UpdateAfterburnerOpen();
         UpdateInventoryControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
+        ShowMatchingSet();
 
         if (running)
             _countdown.ForeColor = SystemColors.ControlText;
