@@ -1591,6 +1591,22 @@ internal sealed partial class MainForm : Form
         if (!ConfirmDiscardPending("start a new job"))
             return;
 
+        // GPU-Z's card against the form: a card loaded under the wrong Card ID, or one on fewer PCIe lanes than it has.
+        if (CardCheck.Reasons(_dumpCard, card.Model) is { Count: > 0 } reasons)
+        {
+            var nl = Environment.NewLine;
+            var answer = MessageBox.Show(this,
+                string.Join(nl + nl, reasons) + nl + nl + "Start anyway?",
+                "GpuBenchRunner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes)
+            {
+                _console.Write(ConsoleLevel.Info, "app", "Job not started: " + string.Join(" ", reasons));
+                return;
+            }
+
+            _console.Write(ConsoleLevel.Warning, "app", "Started anyway: " + string.Join(" ", reasons));
+        }
+
         // A passive card had FurMark unticked when it was loaded; ticking it again needs a yes.
         if (_loadedCard is { IsPassive: true } passive && stepIds.Contains("furmark", StringComparer.OrdinalIgnoreCase))
         {
