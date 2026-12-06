@@ -35,6 +35,12 @@ internal sealed partial class MainForm : Form
     private readonly Label _detected = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     private readonly Label _temperature = new() { AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold), Text = "GPU — °C" };
     private readonly Label _temperatureNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = "Reading temperature…" };
+    private readonly Label _usage = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = string.Empty };
+
+    /// <summary>Which GPU the box shows: Hottest (the default) or one by its label; greyed out with one GPU.</summary>
+    private readonly ComboBox _gpuPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280, Enabled = false };
+    private const string HottestGpu = "Hottest";
+    private TemperatureEvent? _lastTemperature;
     private readonly TextBox _teraBoxPath = new() { Dock = DockStyle.Fill };
     private readonly Label _teraBoxStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText, Text = "Checking TeraBox…" };
     private readonly System.Windows.Forms.Timer _teraBoxTimer = new() { Interval = 15_000 };
@@ -215,7 +221,15 @@ internal sealed partial class MainForm : Form
 
         var gpu = new GroupBox { Text = "GPU temperature", AutoSize = true, Padding = new Padding(10), MinimumSize = new Size(300, 0) };
         var temp = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        temp.Controls.AddRange([_temperature, _temperatureNote]);
+        _gpuPick.Items.Add(HottestGpu);
+        _gpuPick.SelectedIndex = 0;
+        _gpuPick.SelectedIndexChanged += (_, _) =>
+        {
+            if (_lastTemperature is { } last)
+                ShowTemperature(last);
+        };
+        _toolTip.SetToolTip(_gpuPick, "Which GPU to show (with an SLI pair or a dual-GPU card); the watchdog always acts on the hottest");
+        temp.Controls.AddRange([_gpuPick, _temperature, _temperatureNote, _usage]);
         gpu.Controls.Add(temp);
         top.Controls.Add(gpu, 1, 0);
         return top;
@@ -583,10 +597,24 @@ internal sealed partial class MainForm : Form
 
     private void ShowTemperature(TemperatureEvent e)
     {
-        // With several GPUs (SLI, a dual-GPU card) the tile shows the hottest and says which one it is.
-        var which = e.GpuCount > 1 ? $"{e.GpuLabel}, hottest of {e.GpuCount} GPUs" : e.GpuLabel ?? "GPU";
-        _temperature.Text = e.Celsius is { } c ? $"GPU {c:0} °C" : "GPU — °C";
-        switch (e.Level)
+        _lastTemperature = e;
+        var readings = e.Readings ?? [];
+        UpdateGpuPick(readings);
+
+        // With several GPUs (SLI, a dual-GPU card) the box shows the hottest, or the one picked, and says which.
+        var picked = _gpuPick.SelectedItem as string is { } label && label != HottestGpu
+            ? readings.FirstOrDefault(r => r.Label == label)
+            : null;
+        var shown = picked ?? GpuReadings.Hottest(readings);
+        var which = picked is not null ? picked.Label
+            : e.GpuCount > 1 ? $"{e.GpuLabel}, hottest of {e.GpuCount} GPUs" : e.GpuLabel ?? "GPU";
+        var celsius = picked?.Celsius ?? e.Celsius;
+        var level = picked is null || !_config.Watchdog.Enabled ? e.Level : TemperatureWatchdog.Classify(picked.Celsius, _config.Watchdog);
+        if (e.Level >= TemperatureLevel.Warning && picked is not null && picked.Label != e.GpuLabel)
+            which += $"{Environment.NewLine}Hottest: {e.GpuLabel} at {e.Celsius:0} °C";
+        _usage.Text = shown?.UsageAndFan ?? string.Empty;
+        _temperature.Text = celsius is { } c ? $"GPU {c:0} °C" : "GPU — °C";
+        switch (level)
         {
             case TemperatureLevel.Warning:
             case TemperatureLevel.Critical:
@@ -609,6 +637,21 @@ internal sealed partial class MainForm : Form
                 _temperatureNote.Text = _config.Watchdog.Enabled ? "No temperature sensor found." : "Watchdog disabled in config.";
                 break;
         }
+    }
+
+    /// <summary>Keeps the GPU drop-down's list in step with the GPUs read; the choice stays while its GPU is there.</summary>
+    private void UpdateGpuPick(IReadOnlyList<GpuReading> readings)
+    {
+        var labels = new[] { HottestGpu }.Concat(readings.Select(r => r.Label)).ToList();
+        if (!labels.SequenceEqual(_gpuPick.Items.Cast<string>()))
+        {
+            var chosen = _gpuPick.SelectedItem as string;
+            _gpuPick.Items.Clear();
+            _gpuPick.Items.AddRange([.. labels]);
+            _gpuPick.SelectedItem = chosen is not null && labels.Contains(chosen) ? chosen : HottestGpu;
+        }
+
+        _gpuPick.Enabled = readings.Count > 1;
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
