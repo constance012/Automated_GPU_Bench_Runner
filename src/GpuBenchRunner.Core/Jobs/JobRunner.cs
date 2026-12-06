@@ -42,6 +42,12 @@ public sealed record JobResult(JobOutcome Outcome, string Message, IReadOnlyList
 public sealed record PlannedStep(IBenchmarkStep Step, StepConfig Config);
 
 /// <summary>
+/// A step that passed in a failed job, carried into its rerun: its PNG stays in staging and is moved with the rerun's,
+/// and its result counts as the rerun's.
+/// </summary>
+public sealed record CarriedStep(PlannedStep Planned, StepResult Result);
+
+/// <summary>
 /// Runs the checked steps one after another. Each step captures into a staging folder; only when all of them
 /// finish are the PNGs moved to their final paths in the synced folder. A crash, failure or abort stops the job,
 /// skips the remaining steps and moves nothing. <see cref="IBenchmarkStep.CloseAsync"/> always runs.
@@ -56,6 +62,7 @@ public sealed class JobRunner
     private readonly IProgress<JobEvent>? _events;
     private readonly ICrashProbe? _probe;
     private readonly string? _diagnosticsFolder;
+    private readonly IReadOnlyList<CarriedStep> _carried;
     private readonly CancellationTokenSource _abort = new();
     private readonly Dictionary<string, StepResult> _results = new(StringComparer.OrdinalIgnoreCase);
     private string? _abortReason;
@@ -67,7 +74,8 @@ public sealed class JobRunner
         string stagingRoot,
         IProgress<JobEvent>? events = null,
         ICrashProbe? probe = null,
-        string? diagnosticsFolder = null)
+        string? diagnosticsFolder = null,
+        IReadOnlyList<CarriedStep>? carried = null)
     {
         if (string.IsNullOrWhiteSpace(stagingRoot))
             throw new ArgumentException("Staging folder is empty.", nameof(stagingRoot));
@@ -78,7 +86,20 @@ public sealed class JobRunner
         _events = events;
         _probe = probe;
         _diagnosticsFolder = diagnosticsFolder;
+        _carried = carried ?? [];
     }
+
+    /// <summary>
+    /// The steps of the last run that passed and kept their PNG in staging, to carry into a rerun of the others
+    /// (<see cref="CanRerun"/>). Their step objects come along, so a step's own tidy-up after saving still runs.
+    /// </summary>
+    public IReadOnlyList<CarriedStep> Passed { get; private set; } = [];
+
+    /// <summary>
+    /// Whether <paramref name="result"/> may be rerun: a job that failed (a step crashed or failed), not one that was
+    /// cancelled or aborted by the watchdog (an overheating card would likely fail again), and not one that passed.
+    /// </summary>
+    public static bool CanRerun(JobResult result) => result.Outcome == JobOutcome.Failed;
 
     /// <summary>
     /// Stops the running job because something went wrong (the temperature watchdog): the running step counts as
@@ -115,10 +136,25 @@ public sealed class JobRunner
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _abort.Token);
         var token = linked.Token;
 
-        ClearStaging();
-        Log(ConsoleLevel.Info, "job", $"Job started for {Describe(_card)}: {_steps.Count} step(s).");
-
         var contexts = new List<(IBenchmarkStep Step, StepContext Context)>();
+        if (_carried.Count == 0)
+        {
+            ClearStaging();
+            Log(ConsoleLevel.Info, "job", $"Job started for {Describe(_card)}: {_steps.Count} step(s).");
+        }
+        else
+        {
+            // A rerun: the steps that passed keep the PNGs they left in staging.
+            Log(ConsoleLevel.Info, "job",
+                $"Rerun for {Describe(_card)}: {_steps.Count} step(s); kept from the last job: {string.Join(", ", _carried.Select(c => c.Planned.Config.DisplayName))}.");
+            foreach (var carried in _carried)
+            {
+                var context = new StepContext(_card, carried.Planned.Config, _stagingRoot, _events, _probe, _diagnosticsFolder);
+                contexts.Add((carried.Planned.Step, context));
+                _results[carried.Planned.Config.Id] = carried.Result;
+            }
+        }
+
         JobResult? failure = null;
         foreach (var planned in _steps)
             _results[planned.Config.Id] = StepResult.NotRun;
@@ -161,7 +197,16 @@ public sealed class JobRunner
         var result = failure ?? MoveToFinal(contexts);
         if (failure is not null)
             Log(ConsoleLevel.Error, "job", $"{failure.Message} Nothing was moved to the synced folder.");
-        return result with { Steps = _steps.ToDictionary(s => s.Config.Id, s => _results[s.Config.Id], StringComparer.OrdinalIgnoreCase) };
+
+        // What a rerun could keep: the steps whose PNG is still in staging and that passed (carried ones included).
+        var planOrder = _carried.Select(c => c.Planned).Concat(_steps).ToList();
+        Passed = failure is null
+            ? []
+            : planOrder
+                .Where(p => _results[p.Config.Id] == StepResult.Passed && contexts.Any(c => c.Context.Config == p.Config && File.Exists(c.Context.OutputPath)))
+                .Select(p => new CarriedStep(p, StepResult.Passed))
+                .ToList();
+        return result with { Steps = planOrder.ToDictionary(s => s.Config.Id, s => _results[s.Config.Id], StringComparer.OrdinalIgnoreCase) };
     }
 
     private async Task<JobResult?> RunStepAsync(IBenchmarkStep step, StepContext context, CancellationToken token)
