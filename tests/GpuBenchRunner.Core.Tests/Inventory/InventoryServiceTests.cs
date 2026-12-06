@@ -128,6 +128,16 @@ public class InventoryServiceTests
             return Task.FromResult<IReadOnlyList<IReadOnlyList<string>>>(rows);
         }
 
+        public IReadOnlyList<string> Choices { get; init; } = [];
+
+        public List<string> ChoiceCells { get; } = [];
+
+        public Task<IReadOnlyList<string>> GetChoicesAsync(string cell, CancellationToken cancellationToken = default)
+        {
+            ChoiceCells.Add(cell);
+            return Task.FromResult(Choices);
+        }
+
         public Task UpdateCellsAsync(IReadOnlyList<CellUpdate> updates, CancellationToken cancellationToken = default)
         {
             if (++WriteAttempts <= FailWrites)
