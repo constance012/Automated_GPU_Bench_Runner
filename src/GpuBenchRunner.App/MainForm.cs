@@ -46,6 +46,10 @@ internal sealed partial class MainForm : Form
     private readonly Label _problems = new() { AutoSize = true, ForeColor = Color.Firebrick, Anchor = AnchorStyles.Left };
     private readonly Button _start = new() { Text = "Start", Width = 110, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
     private readonly Button _cancel = new() { Text = "Cancel", Width = 110, Height = 34, Enabled = false };
+    private readonly Button _rerun = new() { Text = "Rerun failed", Width = 110, Height = 34, Enabled = false };
+
+    /// <summary>What a Rerun failed would run after a failed job, and the passed steps it keeps; null when there is nothing to rerun.</summary>
+    private RerunPlan? _rerunPlan;
     private readonly List<StepRow> _rows = [];
     private readonly ToolTip _toolTip = new();
     private readonly CheckBox _furMarkVsync = new() { Text = "FurMark VSync", AutoSize = true };
@@ -171,7 +175,7 @@ internal sealed partial class MainForm : Form
         root.Controls.Add(consoleBox, 0, 2);
 
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        bottom.Controls.AddRange([_start, _cancel, _openLog, _countdown, _problems]);
+        bottom.Controls.AddRange([_start, _rerun, _cancel, _openLog, _countdown, _problems]);
         _countdown.Margin = new Padding(16, 8, 16, 0);
         _problems.Margin = new Padding(8, 10, 0, 0);
         root.Controls.Add(bottom, 0, 3);
@@ -492,6 +496,8 @@ internal sealed partial class MainForm : Form
         WireSounds();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
+        _rerun.Click += async (_, _) => await StartJobAsync(_rerunPlan);
+        _toolTip.SetToolTip(_rerun, "Run only the steps that failed or were skipped, for the same card; the passed steps' screenshots are kept");
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
         _openLog.Click += (_, _) => OpenLatestLog();
         _toolTip.SetToolTip(_openLog, "Open the last job's log (the runner keeps the last 10 jobs' logs)");
@@ -1035,6 +1041,7 @@ internal sealed partial class MainForm : Form
         var problems = JobValidator.Validate(_config, card, CheckedStepIds());
         _problems.Text = problems.Count == 0 ? string.Empty : problems[0] + (problems.Count > 1 ? $" (+{problems.Count - 1} more)" : string.Empty);
         _start.Enabled = _runner is null && problems.Count == 0;
+        UpdateRerun();
     }
 
     private async Task DetectCardAsync(bool fillModel)
@@ -1539,10 +1546,23 @@ internal sealed partial class MainForm : Form
 
     // ---------------------------------------------------------------- job
 
-    private async Task StartJobAsync()
+    /// <summary>
+    /// Rerun failed is offered after a failed job (not a Cancel or a watchdog abort), for the same card only: changing
+    /// Brand, Model, Variant, Suffix or the loaded Card ID turns it off.
+    /// </summary>
+    private void UpdateRerun()
+    {
+        var plan = _rerunPlan;
+        var sameCard = plan is not null && plan.Card == CurrentCard()
+                       && string.Equals(plan.CardId, _loadedCard?.CardId, StringComparison.OrdinalIgnoreCase);
+        _rerun.Enabled = _runner is null && sameCard;
+        _rerun.Text = plan is null ? "Rerun failed" : $"Rerun failed ({plan.Steps.Count})";
+    }
+
+    private async Task StartJobAsync(RerunPlan? rerun = null)
     {
         var card = CurrentCard();
-        var stepIds = CheckedStepIds();
+        var stepIds = rerun is null ? CheckedStepIds() : rerun.Steps.Select(s => s.Id).ToList();
         var problems = JobValidator.Validate(_config, card, stepIds);
         if (problems.Count > 0)
         {
@@ -1580,11 +1600,13 @@ internal sealed partial class MainForm : Form
         foreach (var row in _rows)
             row.SetState(StepState.Pending);
 
-        var planned = _rows.Where(r => r.IsChecked)
-            .Select(r => new PlannedStep(CreateStep(r.Config), r.Config))
+        var planned = (rerun?.Steps ?? _rows.Where(r => r.IsChecked).Select(r => r.Config))
+            .Select(c => new PlannedStep(CreateStep(c), c))
             .ToList();
+        _rerunPlan = null;
         StartJobLog(card);
-        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events, diagnosticsFolder: _jobLog?.Folder);
+        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events, diagnosticsFolder: _jobLog?.Folder,
+            carried: rerun?.Carried);
         _runner = runner;
         SetRunning(true);
         PauseScreenDimmers();
@@ -1604,6 +1626,7 @@ internal sealed partial class MainForm : Form
             };
             PlayJobEndSound(result);
             ReportSteamOffline(result);
+            OfferRerun(runner, result, planned, card, sheetCard?.CardId);
 
             var jobEnded = DateTime.UtcNow;
             await WriteJobResultsAsync(sheetCard, result);
@@ -1720,6 +1743,26 @@ internal sealed partial class MainForm : Form
             _console.Write(ConsoleLevel.Info, "app", $"{string.Join(", ", pause.Programs)}'s screen dimming is back.");
     }
 
+    /// <summary>After a failed job: the steps to rerun (failed or skipped) and the passed ones to keep, in run order.</summary>
+    private void OfferRerun(JobRunner runner, JobResult result, IReadOnlyList<PlannedStep> planned, CardInfo card, string? cardId)
+    {
+        if (!JobRunner.CanRerun(result))
+            return;
+        var kept = runner.Passed;
+        var steps = result.Steps.Keys
+            .Where(id => !kept.Any(k => k.Planned.Config.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            .Select(id => _config.GetStep(id))
+            .OfType<StepConfig>()
+            .ToList();
+        if (steps.Count == 0)
+            return;
+
+        _rerunPlan = new RerunPlan(card, cardId, steps, kept);
+        _console.Write(ConsoleLevel.Info, "app",
+            $"Rerun failed runs {string.Join(", ", steps.Select(s => s.DisplayName))} again for this card" +
+            (kept.Count > 0 ? $", keeping {string.Join(", ", kept.Select(k => k.Planned.Config.DisplayName))}'s screenshots." : "."));
+    }
+
     private IBenchmarkStep CreateStep(StepConfig config) => config.Id switch
     {
         "gpuz" => new GpuZStep(_dumpCard?.Name),
@@ -1747,6 +1790,9 @@ internal sealed partial class MainForm : Form
         RefreshTargets();
     }
 }
+
+/// <summary>A failed job's rerun: the same card, the steps to run again, and the passed steps carried over.</summary>
+internal sealed record RerunPlan(CardInfo Card, string? CardId, IReadOnlyList<StepConfig> Steps, IReadOnlyList<CarriedStep> Carried);
 
 /// <summary>A job's results that could not be written to the inventory sheet yet.</summary>
 internal sealed record PendingResults(string CardId, InventoryResults Results);
