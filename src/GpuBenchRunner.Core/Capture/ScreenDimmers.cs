@@ -52,13 +52,42 @@ public static class ScreenDimmers
         return found;
     }
 
-    /// <summary>Hides every dimming window until the returned pause is disposed (empty when there is none).</summary>
-    public static DimmerPause Pause()
+    /// <summary>
+    /// Hides every dimming window until the returned pause is disposed (empty when there is none). With
+    /// <paramref name="recordPath"/>, the hidden windows are noted in that file first and the file goes when they are
+    /// shown again, so a runner that crashed in between can show them at its next start (<see cref="RestoreAfterCrash"/>).
+    /// </summary>
+    public static DimmerPause Pause(string? recordPath = null)
     {
         var windows = Find();
+        if (recordPath is not null && windows.Count > 0)
+            DimmerRecord.Write(recordPath, windows);
         foreach (var window in windows)
             NativeMethods.ShowWindow(window.Handle, NativeMethods.SW_HIDE);
-        return new DimmerPause(windows);
+        return new DimmerPause(windows, recordPath);
+    }
+
+    /// <summary>
+    /// Shows the dimming windows a crashed runner left hidden (noted in <paramref name="recordPath"/>), when they still
+    /// belong to the same, still running program; then deletes the note. Returns the programs whose dimming came back.
+    /// </summary>
+    public static IReadOnlyList<string> RestoreAfterCrash(string recordPath)
+    {
+        var windows = DimmerRecord.Read(recordPath);
+        var restored = new List<string>();
+        foreach (var window in windows)
+        {
+            if (!NativeMethods.IsWindow(window.Handle) || NativeMethods.IsWindowVisible(window.Handle))
+                continue;
+            NativeMethods.GetWindowThreadProcessId(window.Handle, out var pid);
+            if (pid != window.ProcessId)
+                continue; // the handle was reused by another program
+            NativeMethods.ShowWindow(window.Handle, NativeMethods.SW_SHOWNA);
+            restored.Add(window.ProcessName);
+        }
+
+        DimmerRecord.Delete(recordPath);
+        return restored.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static Rectangle? MonitorOf(IntPtr hWnd)
@@ -86,7 +115,7 @@ public static class ScreenDimmers
 }
 
 /// <summary>Dimming windows hidden for a job; disposing shows them again (those that still exist). Safe to dispose twice.</summary>
-public sealed class DimmerPause(IReadOnlyList<DimmerWindow> windows) : IDisposable
+public sealed class DimmerPause(IReadOnlyList<DimmerWindow> windows, string? recordPath = null) : IDisposable
 {
     private bool _restored;
 
@@ -104,6 +133,56 @@ public sealed class DimmerPause(IReadOnlyList<DimmerWindow> windows) : IDisposab
         {
             if (NativeMethods.IsWindow(window.Handle))
                 NativeMethods.ShowWindow(window.Handle, NativeMethods.SW_SHOWNA);
+        }
+
+        if (recordPath is not null)
+            DimmerRecord.Delete(recordPath);
+    }
+}
+
+/// <summary>The note of hidden dimming windows, kept while they are hidden (JSON in the runner's data folder).</summary>
+internal static class DimmerRecord
+{
+    private sealed record Entry(long Handle, int ProcessId, string ProcessName);
+
+    public static void Write(string path, IReadOnlyList<DimmerWindow> windows)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
+            var entries = windows.Select(w => new Entry(w.Handle.ToInt64(), w.ProcessId, w.ProcessName)).ToList();
+            File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(entries));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Without the note the windows are still shown again after the job; only a crash would leave them hidden.
+        }
+    }
+
+    public static IReadOnlyList<DimmerWindow> Read(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return [];
+            var entries = System.Text.Json.JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(path)) ?? [];
+            return entries.Select(e => new DimmerWindow(new IntPtr(e.Handle), e.ProcessId, e.ProcessName)).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return [];
+        }
+    }
+
+    public static void Delete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Read again (and found shown already) at the next start.
         }
     }
 }
