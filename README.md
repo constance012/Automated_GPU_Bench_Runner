@@ -122,6 +122,23 @@ The form has two tabs under the card: **Steps** (each step's row and its options
 and **Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows). The tabs are as tall as the
 Steps tab needs and the console gets the rest of the window, also on a scaled display.
 
+Around the steps (v1.3.1):
+
+- **Step set** (top of the Steps tab): ticks a set of steps. Six ship ready-made (Full, Quick check, Functional,
+  Benchmark check, Temperature check, None); **Save set…** keeps the ticked steps under your own name in
+  `step-sets.json`. The ticks themselves are remembered between runs (a passive card's FurMark untick isn't).
+- **Card**: the loaded card's **Cooler** drop-down offers the choices of the sheet's own drop-down on that cell and
+  writes a change to the sheet at once (picking Passive unticks FurMark for that card). Before a job, the runner asks
+  (Start anyway or cancel) when GPU-Z's GPU differs from the Model, or the card runs on fewer PCIe lanes than it supports.
+- **GPU temperature**: also shows the GPU's usage and fan speed; with several GPUs a drop-down picks the one shown
+  (Hottest by default; the watchdog always acts on the hottest).
+- **Job logs**: each job's console lines go to `%LocalAppData%\GpuBenchRunner\logs\<time> <card>\log.txt`, with any
+  screenshot a check saved when it gave up (Heaven's dialog not found, FurMark's panel not found, OCCT not finished);
+  only the last 10 jobs are kept. **Open log** opens the last one.
+- **Rerun failed**: after a failed job (not a Cancel or a watchdog abort), runs only the failed and skipped steps for
+  the same card, keeping the passed steps' screenshots, then saves them all.
+- If the runner closes during a job without bringing a screen dimmer back, its next start does.
+
 Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
@@ -314,5 +331,5 @@ runtime is bundled. To update, extract the new zip over the old folder or into a
 
 ## Never commit
 
-Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, and TeraBox
+Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`, job logs, and TeraBox
 cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
