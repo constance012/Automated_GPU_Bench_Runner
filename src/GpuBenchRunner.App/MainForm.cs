@@ -133,7 +133,8 @@ internal sealed partial class MainForm : Form
         WireEvents();
         RefreshTargets();
 
-        Load += async (_, _) => await OnLoadedAsync();
+        // The slower startup work (sensors, sound devices, TeraBox, the sheet, GPU-Z) starts once the form is on screen.
+        Shown += async (_, _) => await OnLoadedAsync();
         FormClosing += OnFormClosing;
     }
 
@@ -515,7 +516,9 @@ internal sealed partial class MainForm : Form
 
     private async Task OnLoadedAsync()
     {
-        _console.Write(ConsoleLevel.Info, "app", $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)}.");
+        _console.Write(ConsoleLevel.Info, "app",
+            $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)} in {AppInfo.SinceStart.TotalSeconds:0.0} s.");
+        await Task.Yield(); // let the form paint before the rest
         if (!AppInfo.IsElevated)
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
 
