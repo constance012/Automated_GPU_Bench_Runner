@@ -1,4 +1,5 @@
 using System.Drawing;
+using GpuBenchRunner.Core.Capture;
 
 namespace GpuBenchRunner.Core.Occt;
 
@@ -230,7 +231,7 @@ public static class OcctLayout
 
         for (var x = 0; x < frame.Width; x++)
         {
-            if (Near(frame.GetPixel(x, y), Thumb, 10))
+            if (Near(PixelReader.Of(frame).GetPixel(x, y), Thumb, 10))
             {
                 run++;
                 if (run == minRun)
@@ -288,13 +289,13 @@ public static class OcctLayout
     /// </summary>
     private static bool IsSeparatorAt(Bitmap frame, int x, int y)
     {
-        if (!Near(frame.GetPixel(x - 1, y), Bar, 6))
+        if (!Near(PixelReader.Of(frame).GetPixel(x - 1, y), Bar, 6))
             return false;
 
         var solid = 0;
         for (var k = 0; k <= 4 && x + k < frame.Width; k++)
         {
-            var c = frame.GetPixel(x + k, y);
+            var c = PixelReader.Of(frame).GetPixel(x + k, y);
             if (Near(c, Bar, 6))
                 return k >= 2 && solid >= 1;
             if (Near(c, Separator, 8))
@@ -315,7 +316,7 @@ public static class OcctLayout
     private static Color Sample(Bitmap frame, Spot spot, double scale, Size? window = null)
     {
         var p = Resolve(spot, window ?? frame.Size, scale);
-        return frame.GetPixel(Math.Clamp(p.X, 0, frame.Width - 1), Math.Clamp(p.Y, 0, frame.Height - 1));
+        return PixelReader.Of(frame).GetPixel(Math.Clamp(p.X, 0, frame.Width - 1), Math.Clamp(p.Y, 0, frame.Height - 1));
     }
 
     private static int Count(Bitmap frame, Rectangle area, Func<Color, bool> match)
@@ -324,7 +325,7 @@ public static class OcctLayout
         for (var y = Math.Max(0, area.Top); y < Math.Min(frame.Height, area.Bottom); y++)
         for (var x = Math.Max(0, area.Left); x < Math.Min(frame.Width, area.Right); x++)
         {
-            if (match(frame.GetPixel(x, y)))
+            if (match(PixelReader.Of(frame).GetPixel(x, y)))
                 count++;
         }
 
