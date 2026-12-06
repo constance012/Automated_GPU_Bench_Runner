@@ -11,8 +11,8 @@ namespace GpuBenchRunner.App;
 /// </summary>
 internal sealed partial class MainForm
 {
-    private readonly ComboBox _cooler = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Enabled = false, Margin = new Padding(3, 4, 3, 3) };
-    private readonly Label _coolerLabel = new() { Text = "Cooler", AutoSize = true, Margin = new Padding(8, 8, 2, 0) };
+    private readonly ComboBox _cooler = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Enabled = false, Margin = new Padding(3, 3, 3, 3) };
+    private readonly Label _coolerLabel = new() { Text = "Cooler", AutoSize = true, Margin = new Padding(8, 7, 2, 0) };
     private bool _fillingCooler;
     private bool _coolerBusy;
 

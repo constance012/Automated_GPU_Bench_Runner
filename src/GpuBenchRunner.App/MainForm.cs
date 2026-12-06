@@ -198,14 +198,14 @@ internal sealed partial class MainForm : Form
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         var card = new GroupBox { Text = "Card", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4 };
+        var fields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 5 };
 
         // Card ID + Load fill the fields below from the inventory sheet; optional, a typed card works too.
         fields.Controls.Add(new Label { Text = "Card ID", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 6, 3) }, 0, 0);
         var cardRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         _cardId.Margin = new Padding(3, 4, 3, 3);
         _condition.Margin = new Padding(8, 8, 8, 0);
-        cardRow.Controls.AddRange([_cardId, _loadCard, _refreshCards, _condition, _coolerLabel, _cooler, _writeResults]);
+        cardRow.Controls.AddRange([_cardId, _loadCard, _refreshCards, _condition, _writeResults]);
         fields.Controls.Add(cardRow, 1, 0);
         fields.SetColumnSpan(cardRow, 3);
 
@@ -213,6 +213,12 @@ internal sealed partial class MainForm : Form
         AddField(fields, 1, 2, "Model", _model);
         AddField(fields, 2, 0, "Variant", _variant);
         AddField(fields, 2, 2, "Suffix", _suffix);
+
+        // The loaded card's Cooler Condition sits after Suffix, so the Card ID row stays short and the form narrow
+        // enough for the GPU box beside it.
+        var coolerCell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        coolerCell.Controls.AddRange([_coolerLabel, _cooler]);
+        fields.Controls.Add(coolerCell, 4, 2);
         var detectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
         detectRow.Controls.AddRange([_detect, _lookup, _detected]);
         _detected.Margin = new Padding(8, 8, 0, 0);
