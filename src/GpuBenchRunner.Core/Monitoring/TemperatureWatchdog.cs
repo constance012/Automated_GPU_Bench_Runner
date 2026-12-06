@@ -24,7 +24,8 @@ public enum TemperatureLevel
 /// <summary>
 /// A temperature reading for the UI: the hottest watched GPU (<paramref name="GpuLabel"/>) and how many GPUs were read.
 /// </summary>
-public sealed record TemperatureEvent(float? Celsius, TemperatureLevel Level, string? GpuLabel = null, int GpuCount = 0) : JobEvent;
+/// <paramref name="Readings"/> has every watched GPU, for the form's GPU drop-down and its usage and fan line.
+public sealed record TemperatureEvent(float? Celsius, TemperatureLevel Level, string? GpuLabel = null, int GpuCount = 0, IReadOnlyList<GpuReading>? Readings = null) : JobEvent;
 
 /// <summary>A job's GPU went above the warning temperature: reported once per job, with the console warning.</summary>
 public sealed record TemperatureWarningEvent(float Celsius) : JobEvent;
@@ -71,7 +72,7 @@ public sealed class TemperatureWatchdog(ITemperatureSource source, WatchdogConfi
         var hottest = GpuReadings.Hottest(readings);
         var celsius = hottest?.Celsius;
         var level = config.Enabled ? Classify(celsius, config) : TemperatureLevel.Unknown;
-        events?.Report(new TemperatureEvent(celsius, level, hottest?.Label, readings.Count));
+        events?.Report(new TemperatureEvent(celsius, level, hottest?.Label, readings.Count, readings));
 
         if (_abortJob is null)
             return level;
