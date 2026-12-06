@@ -32,6 +32,8 @@ internal sealed partial class MainForm : Form
     private readonly ComboBox _variant = CardField();
     private readonly ComboBox _suffix = CardField();
     private readonly Button _detect = new() { Text = "Detect with GPU-Z", AutoSize = true };
+    private readonly Button _lookup = new() { Text = "Lookup", AutoSize = true, Enabled = false };
+    private bool _lookingUp;
     private readonly Label _detected = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     private readonly Label _temperature = new() { AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold), Text = "GPU — °C" };
     private readonly Label _temperatureNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = "Reading temperature…" };
@@ -212,7 +214,7 @@ internal sealed partial class MainForm : Form
         AddField(fields, 2, 0, "Variant", _variant);
         AddField(fields, 2, 2, "Suffix", _suffix);
         var detectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        detectRow.Controls.AddRange([_detect, _detected]);
+        detectRow.Controls.AddRange([_detect, _lookup, _detected]);
         _detected.Margin = new Padding(8, 8, 0, 0);
         fields.Controls.Add(detectRow, 0, 3);
         fields.SetColumnSpan(detectRow, 4);
@@ -517,6 +519,8 @@ internal sealed partial class MainForm : Form
         WireStepSets();
         WireCooler();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
+        _lookup.Click += async (_, _) => await LookupCardAsync();
+        _toolTip.SetToolTip(_lookup, "Open the detected card in TechPowerUp's database (GPU-Z's own Lookup: the board's page, else the GPU's)");
         _start.Click += async (_, _) => await StartJobAsync();
         _rerun.Click += async (_, _) => await StartJobAsync(_rerunPlan);
         _toolTip.SetToolTip(_rerun, "Run only the steps that failed or were skipped, for the same card; the passed steps' screenshots are kept");
@@ -652,6 +656,60 @@ internal sealed partial class MainForm : Form
         }
 
         _gpuPick.Enabled = readings.Count > 1;
+    }
+
+    /// <summary>Greyed out until GPU-Z has detected a card, during a job, and while a lookup runs.</summary>
+    private void UpdateLookup() => _lookup.Enabled = _dumpCard is not null && _runner is null && !_lookingUp;
+
+    /// <summary>
+    /// Lookup: GPU-Z's own Lookup button pressed in a GPU-Z opened on the card (it alone can build TechPowerUp's
+    /// board link), or the database's search for the model when that can't be done.
+    /// </summary>
+    private async Task LookupCardAsync()
+    {
+        if (_dumpCard is not { } card)
+            return;
+
+        _lookingUp = true;
+        UpdateLookup();
+        try
+        {
+            var gpuz = _config.GetStep("gpuz");
+            var pressed = false;
+            if (gpuz is not null && File.Exists(gpuz.ExePath))
+            {
+                _console.Write(ConsoleLevel.Info, "gpuz", $"Looking {card.Name} up through GPU-Z.");
+                try
+                {
+                    pressed = await Task.Run(() => GpuLookup.PressGpuZLookupAsync(gpuz.ExePath, gpuz.WindowTitle, card.Name,
+                        message => BeginInvoke(() => _console.Write(ConsoleLevel.Info, "gpuz", message)), _appClosing.Token));
+                }
+                catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    _console.Write(ConsoleLevel.Warning, "gpuz", $"GPU-Z's Lookup didn't work: {ex.Message}");
+                }
+            }
+
+            if (!pressed)
+            {
+                var url = GpuLookup.SearchUrl(GpuZDump.SuggestModel(card.Name));
+                _console.Write(ConsoleLevel.Info, "gpuz", $"Opening TechPowerUp's search for {GpuZDump.SuggestModel(card.Name)}.");
+                using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            _console.Write(ConsoleLevel.Warning, "gpuz", $"Could not open the browser: {ex.Message}");
+        }
+        finally
+        {
+            _lookingUp = false;
+            UpdateLookup();
+        }
     }
 
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
@@ -1137,6 +1195,7 @@ internal sealed partial class MainForm : Form
             if (_temperatureSource is not null)
                 _temperatureSource.IntegratedGpuNames = _integratedGpuNames;
 
+            UpdateLookup();
             _afterburnerGpus = AfterburnerGpu.FromGpuZ(cards);
             _ = LabelAfterburnerAsync();
         }
@@ -1864,6 +1923,7 @@ internal sealed partial class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
+        UpdateLookup();
         foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId, _stepSet, _saveStepSet })
             field.Enabled = !running;
         UpdateTeraBoxOpen();
