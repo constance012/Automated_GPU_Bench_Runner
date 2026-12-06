@@ -26,8 +26,12 @@ internal sealed class ConsoleView : RichTextBox
     public void Write(ConsoleLevel level, string source, string message) =>
         Write(new ConsoleEvent(DateTime.Now, level, source, message));
 
+    /// <summary>Raised for every line written (the job log copies them while a job runs).</summary>
+    public event Action<ConsoleEvent>? LineWritten;
+
     public void Write(ConsoleEvent e)
     {
+        LineWritten?.Invoke(e);
         if (Lines.Length > MaxLines)
         {
             Select(0, GetFirstCharIndexFromLine(Lines.Length - MaxLines));

@@ -11,4 +11,14 @@ internal static class AppInfo
         .Split('+')[0] ?? "0.0.0");
 
     public static bool IsElevated { get; } = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+
+    /// <summary>Time since the process started, for the console's start line.</summary>
+    public static TimeSpan SinceStart
+    {
+        get
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            return DateTime.Now - process.StartTime;
+        }
+    }
 }

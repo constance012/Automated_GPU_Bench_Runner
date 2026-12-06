@@ -254,6 +254,49 @@ public sealed class JobRunnerTests : IDisposable
         Assert.True(File.Exists(Assert.Single(result.SavedFiles)));
     }
 
+    [Fact]
+    public async Task A_rerun_runs_only_the_failed_and_skipped_steps_and_moves_the_kept_PNGs_too()
+    {
+        var a = new FakeStep("a");
+        var b = new FakeStep("b") { ThrowIn = "WaitDone" };
+        var c = new FakeStep("c");
+        var first = CreateRunner(a, b, c);
+        var failed = await first.RunAsync();
+
+        Assert.True(JobRunner.CanRerun(failed));
+        var kept = Assert.Single(first.Passed);
+        Assert.Same(a, kept.Planned.Step);
+
+        var b2 = new FakeStep("b");
+        var c2 = new FakeStep("c");
+        var rerun = new JobRunner([new PlannedStep(b2, Config("b")), new PlannedStep(c2, Config("c"))], Card, Staging,
+            new SyncProgress(_events), new FakeProbe(), carried: first.Passed);
+        var result = await rerun.RunAsync();
+
+        Assert.Equal(JobOutcome.Passed, result.Outcome);
+        Assert.Equal(["a", "b", "c"], result.Steps.Keys);
+        Assert.All(result.Steps.Values, r => Assert.Equal(StepResult.Passed, r));
+        Assert.Equal(3, result.SavedFiles.Count);
+        Assert.Equal("a", File.ReadAllText(Path.Combine(Synced, "a", "GTX 750", "Galax_GTX_750_OC_a.png")));
+        Assert.True(a.Saved); // the carried step's own tidy-up runs when its PNG is moved
+        Assert.Empty(rerun.Passed);
+    }
+
+    [Fact]
+    public async Task A_cancelled_or_aborted_job_is_not_offered_a_rerun()
+    {
+        Assert.False(JobRunner.CanRerun(new JobResult(JobOutcome.Cancelled, "", [])));
+        Assert.False(JobRunner.CanRerun(new JobResult(JobOutcome.Aborted, "", [])));
+        Assert.False(JobRunner.CanRerun(new JobResult(JobOutcome.Passed, "", [])));
+
+        var a = new FakeStep("a") { BlockInWaitDone = true };
+        var runner = CreateRunner(new FakeStep("first"), a);
+        var run = runner.RunAsync();
+        await a.WaitingDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        runner.Abort("GPU at 96 °C.");
+        Assert.False(JobRunner.CanRerun(await run.WaitAsync(TimeSpan.FromSeconds(5))));
+    }
+
     private Task<JobResult> Run(params FakeStep[] steps) => CreateRunner(steps).RunAsync();
 
     private JobRunner CreateRunner(params FakeStep[] steps) =>

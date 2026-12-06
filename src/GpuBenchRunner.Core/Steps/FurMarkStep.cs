@@ -101,6 +101,7 @@ public sealed partial class FurMarkStep : IBenchmarkStep
         {
             frame.Save(context.OutputPath, System.Drawing.Imaging.ImageFormat.Png);
             context.Warn("FurMark's side panel was not found; the whole window is saved instead.");
+            context.SaveDiagnostic(frame, "panel-not-found.png");
         }
 
         return context.OutputPath;

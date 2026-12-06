@@ -63,6 +63,41 @@ public sealed class InventoryService(ISheetsApi api, InventoryConfig config, Tim
         }
     }
 
+    /// <summary>
+    /// The choices the sheet allows in the card's Cooler Condition cell (its own drop-down), read from that cell so they
+    /// follow any change to the sheet's list; empty when the cell has no drop-down.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> CoolerChoicesAsync(string cardId, CancellationToken cancellationToken = default)
+    {
+        var sheet = await ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (sheet.Find(cardId).Card is not { } card)
+            throw new InventoryException($"Card ID \"{cardId}\" is not in the sheet.");
+        return await api.GetChoicesAsync(sheet.CoolerCell(card.RowNumber), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes the card's Cooler Condition, finding its row again by Card ID; a transient failure is tried again like
+    /// <see cref="WriteAsync"/>. Returns the row written.
+    /// </summary>
+    public async Task<int> WriteCoolerAsync(string cardId, string cooler, CancellationToken cancellationToken = default)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var sheet = await ReadAsync(cancellationToken).ConfigureAwait(false);
+                if (sheet.Find(cardId).Card is not { } card)
+                    throw new InventoryException($"Card ID \"{cardId}\" is no longer in the sheet; nothing was written.");
+                await api.UpdateCellsAsync([new CellUpdate(sheet.CoolerCell(card.RowNumber), cooler)], cancellationToken).ConfigureAwait(false);
+                return card.RowNumber;
+            }
+            catch (InventoryException ex) when (ex.IsTransient && attempt < WriteAttempts)
+            {
+                await Task.Delay(_retryDelay * attempt, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
     private async Task<InventorySheet> ReadAsync(CancellationToken cancellationToken)
     {
         var rows = await api.GetRowsAsync(InventorySheet.TabRange(config.SheetName), cancellationToken).ConfigureAwait(false);

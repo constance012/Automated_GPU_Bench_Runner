@@ -80,16 +80,20 @@ public sealed class HeavenStep : IBenchmarkStep
             }
 
             using (var frame = WindowCapture.CaptureBitmap(context.MainWindow))
+            {
                 _dialog = HeavenResults.FindDialog(frame);
+                if (_dialog is null && DateTime.UtcNow > deadline)
+                {
+                    var seen = context.SaveDiagnostic(frame, "no-results-dialog.png");
+                    throw new TimeoutException($"Heaven's results dialog did not appear within {limit.TotalMinutes:0} minutes. What Heaven showed: {seen}");
+                }
+            }
 
             if (_dialog is not null)
             {
                 context.Info("Results dialog detected.");
                 return;
             }
-
-            if (DateTime.UtcNow > deadline)
-                throw new TimeoutException($"Heaven's results dialog did not appear within {limit.TotalMinutes:0} minutes.");
         }
     }
 

@@ -7,6 +7,6 @@
     <Company>GpuBenchRunner</Company>
     <Product>GpuBenchRunner</Product>
     <!-- Release version; publish.ps1 overrides it with -Version. -->
-    <Version>1.3.0</Version>
+    <Version>1.3.1</Version>
   </PropertyGroup>
 </Project>

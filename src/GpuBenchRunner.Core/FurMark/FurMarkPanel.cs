@@ -1,4 +1,5 @@
 using System.Drawing;
+using GpuBenchRunner.Core.Capture;
 
 namespace GpuBenchRunner.Core.FurMark;
 
@@ -34,7 +35,7 @@ public static class FurMarkPanel
         var titleBottom = -1;
         for (var y = Math.Max(0, clientTop); y < searchEnd; y++)
         {
-            if (IsTitle(frame.GetPixel(Math.Min(TitleSampleX, frame.Width - 1), y)))
+            if (IsTitle(PixelReader.Of(frame).GetPixel(Math.Min(TitleSampleX, frame.Width - 1), y)))
             {
                 titleTop ??= y;
                 titleBottom = y;
@@ -51,10 +52,10 @@ public static class FurMarkPanel
         // The title text ("▼ Demo monitor") sits in the middle of the bar: measure on its top row, above the glyphs.
         var row = Math.Min(top + 1, titleBottom);
         var left = 0;
-        while (left < frame.Width && !IsTitle(frame.GetPixel(left, row)))
+        while (left < frame.Width && !IsTitle(PixelReader.Of(frame).GetPixel(left, row)))
             left++;
         var right = left;
-        while (right < frame.Width && IsTitle(frame.GetPixel(right, row)))
+        while (right < frame.Width && IsTitle(PixelReader.Of(frame).GetPixel(right, row)))
             right++;
 
         // A bar as wide as the window is not the panel's (e.g. an orange Windows title bar).
@@ -91,7 +92,7 @@ public static class FurMarkPanel
         var count = 0;
         for (var x = left + 2; x < right - 2; x++)
         {
-            if (IsText(frame.GetPixel(x, y)) && ++count >= 2)
+            if (IsText(PixelReader.Of(frame).GetPixel(x, y)) && ++count >= 2)
                 return true;
         }
 

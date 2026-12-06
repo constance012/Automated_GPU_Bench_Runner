@@ -33,7 +33,8 @@ client's folder backup uploads them.
 | M4 | Inventory spreadsheet: load a card by Card ID, write each step's result back, release `v1.0.0` | done (`v1.0.0`, fix `v1.0.1`) |
 | v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs, release `v1.1.0` | done (`v1.1.0`) |
 | v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room, release `v1.2.0` | done (`v1.2.0`) |
-| v1.3.0 | Steam game benchmark: start Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game with a graphics preset, then file the Afterburner screenshot of its benchmark | in progress |
+| v1.3.0 | Steam game benchmark: start Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game with a graphics preset, then file the Afterburner screenshot of its benchmark, release `v1.3.0` | done (`v1.3.0`) |
+| v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | in progress |
 
 ## Layout
 
@@ -120,6 +121,27 @@ matched by `id`.
 The form has two tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens)
 and **Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows). The tabs are as tall as the
 Steps tab needs and the console gets the rest of the window, also on a scaled display.
+
+Around the steps (v1.3.1):
+
+- **Step set** (top of the Steps tab): ticks a set of steps. Six ship ready-made (Full, Quick check, Functional,
+  Benchmark check, Temperature check, None); **Save set…** keeps the ticked steps under your own name in
+  `step-sets.json`. The ticks themselves are remembered between runs (a passive card's FurMark untick isn't).
+- **Card**: the loaded card's **Cooler** drop-down offers the choices of the sheet's own drop-down on that cell and
+  writes a change to the sheet at once (picking Passive unticks FurMark for that card). Before a job, the runner asks
+  (Start anyway or cancel) when GPU-Z's GPU differs from the Model, or the card runs on fewer PCIe lanes than it supports.
+- **Lookup** (next to Detect, once GPU-Z has detected the card): opens the card in TechPowerUp's database the way
+  GPU-Z's own Lookup does, the board's page when TechPowerUp has it, otherwise the GPU's. That link carries a checksum
+  only GPU-Z makes, so the runner opens GPU-Z on the card for a moment and presses its Lookup button; when that can't be
+  done it opens TechPowerUp's search for the model instead.
+- **GPU temperature**: also shows the GPU's usage and fan speed; with several GPUs a drop-down picks the one shown
+  (Hottest by default; the watchdog always acts on the hottest).
+- **Job logs**: each job's console lines go to `%LocalAppData%\GpuBenchRunner\logs\<time> <card>\log.txt`, with any
+  screenshot a check saved when it gave up (Heaven's dialog not found, FurMark's panel not found, OCCT not finished);
+  only the last 10 jobs are kept. **Open log** opens the last one.
+- **Rerun failed**: after a failed job (not a Cancel or a watchdog abort), runs only the failed and skipped steps for
+  the same card, keeping the passed steps' screenshots, then saves them all.
+- If the runner closes during a job without bringing a screen dimmer back, its next start does.
 
 Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
@@ -313,5 +335,5 @@ runtime is bundled. To update, extract the new zip over the old folder or into a
 
 ## Never commit
 
-Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, and TeraBox
+Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`, job logs, and TeraBox
 cookies/tokens. `.gitignore` enforces this; check `git status` before committing.

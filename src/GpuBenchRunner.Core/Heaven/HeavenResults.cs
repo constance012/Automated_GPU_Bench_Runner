@@ -1,4 +1,5 @@
 using System.Drawing;
+using GpuBenchRunner.Core.Capture;
 
 namespace GpuBenchRunner.Core.Heaven;
 
@@ -73,7 +74,7 @@ public static class HeavenResults
             return null;
 
         // The slate panel must be just inside the frame on the left and right.
-        return colors.IsPanel(frame.GetPixel(left.Value.Inner + 6, cy)) && colors.IsPanel(frame.GetPixel(right.Value.Inner - 6, cy))
+        return colors.IsPanel(PixelReader.Of(frame).GetPixel(left.Value.Inner + 6, cy)) && colors.IsPanel(PixelReader.Of(frame).GetPixel(right.Value.Inner - 6, cy))
             ? bounds
             : null;
     }
@@ -105,7 +106,7 @@ public static class HeavenResults
             if (px < 0 || py < 0 || px >= frame.Width || py >= frame.Height)
                 return null;
 
-            if (colors.IsFrame(frame.GetPixel(px, py)))
+            if (colors.IsFrame(PixelReader.Of(frame).GetPixel(px, py)))
             {
                 if (run == 0)
                     inner = dx != 0 ? px : py;

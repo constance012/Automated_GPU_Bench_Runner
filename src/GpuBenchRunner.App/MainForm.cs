@@ -32,9 +32,17 @@ internal sealed partial class MainForm : Form
     private readonly ComboBox _variant = CardField();
     private readonly ComboBox _suffix = CardField();
     private readonly Button _detect = new() { Text = "Detect with GPU-Z", AutoSize = true };
+    private readonly Button _lookup = new() { Text = "Lookup", AutoSize = true, Enabled = false };
+    private bool _lookingUp;
     private readonly Label _detected = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText };
     private readonly Label _temperature = new() { AutoSize = true, Font = new Font("Segoe UI", 16f, FontStyle.Bold), Text = "GPU — °C" };
     private readonly Label _temperatureNote = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = "Reading temperature…" };
+    private readonly Label _usage = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Text = string.Empty };
+
+    /// <summary>Which GPU the box shows: Hottest (the default) or one by its label; greyed out with one GPU.</summary>
+    private readonly ComboBox _gpuPick = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Enabled = false };
+    private const string HottestGpu = "Hottest";
+    private TemperatureEvent? _lastTemperature;
     private readonly TextBox _teraBoxPath = new() { Dock = DockStyle.Fill };
     private readonly Label _teraBoxStatus = new() { AutoSize = true, Anchor = AnchorStyles.Left, ForeColor = SystemColors.GrayText, Text = "Checking TeraBox…" };
     private readonly System.Windows.Forms.Timer _teraBoxTimer = new() { Interval = 15_000 };
@@ -46,6 +54,10 @@ internal sealed partial class MainForm : Form
     private readonly Label _problems = new() { AutoSize = true, ForeColor = Color.Firebrick, Anchor = AnchorStyles.Left };
     private readonly Button _start = new() { Text = "Start", Width = 110, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
     private readonly Button _cancel = new() { Text = "Cancel", Width = 110, Height = 34, Enabled = false };
+    private readonly Button _rerun = new() { Text = "Rerun failed", Width = 110, Height = 34, Enabled = false };
+
+    /// <summary>What a Rerun failed would run after a failed job, and the passed steps it keeps; null when there is nothing to rerun.</summary>
+    private RerunPlan? _rerunPlan;
     private readonly List<StepRow> _rows = [];
     private readonly ToolTip _toolTip = new();
     private readonly CheckBox _furMarkVsync = new() { Text = "FurMark VSync", AutoSize = true };
@@ -82,6 +94,8 @@ internal sealed partial class MainForm : Form
     private TableLayoutPanel? _stepsTable;
     private TableLayoutPanel? _toolsTable;
     private DimmerPause? _dimmerPause;
+    private JobLog? _jobLog;
+    private readonly Button _openLog = new() { Text = "Open log", Width = 110, Height = 34, Enabled = false };
     private bool _closeAfterJob;
 
     public MainForm()
@@ -133,7 +147,8 @@ internal sealed partial class MainForm : Form
         WireEvents();
         RefreshTargets();
 
-        Load += async (_, _) => await OnLoadedAsync();
+        // The slower startup work (sensors, sound devices, TeraBox, the sheet, GPU-Z) starts once the form is on screen.
+        Shown += async (_, _) => await OnLoadedAsync();
         FormClosing += OnFormClosing;
     }
 
@@ -168,7 +183,7 @@ internal sealed partial class MainForm : Form
         root.Controls.Add(consoleBox, 0, 2);
 
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        bottom.Controls.AddRange([_start, _cancel, _countdown, _problems]);
+        bottom.Controls.AddRange([_start, _rerun, _cancel, _openLog, _countdown, _problems]);
         _countdown.Margin = new Padding(16, 8, 16, 0);
         _problems.Margin = new Padding(8, 10, 0, 0);
         root.Controls.Add(bottom, 0, 3);
@@ -197,9 +212,14 @@ internal sealed partial class MainForm : Form
         AddField(fields, 1, 0, "Brand", _brand);
         AddField(fields, 1, 2, "Model", _model);
         AddField(fields, 2, 0, "Variant", _variant);
-        AddField(fields, 2, 2, "Suffix", _suffix);
+        // The loaded card's Cooler Condition shares Suffix's cell, right after it, so the Card ID row stays short and
+        // the Card box narrow enough for the GPU box beside it.
+        var suffixCell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        _suffix.Margin = new Padding(3);
+        suffixCell.Controls.AddRange([_suffix, _coolerLabel, _cooler]);
+        AddField(fields, 2, 2, "Suffix", suffixCell);
         var detectRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        detectRow.Controls.AddRange([_detect, _detected]);
+        detectRow.Controls.AddRange([_detect, _lookup, _detected]);
         _detected.Margin = new Padding(8, 8, 0, 0);
         fields.Controls.Add(detectRow, 0, 3);
         fields.SetColumnSpan(detectRow, 4);
@@ -208,7 +228,15 @@ internal sealed partial class MainForm : Form
 
         var gpu = new GroupBox { Text = "GPU temperature", AutoSize = true, Padding = new Padding(10), MinimumSize = new Size(300, 0) };
         var temp = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        temp.Controls.AddRange([_temperature, _temperatureNote]);
+        _gpuPick.Items.Add(HottestGpu);
+        _gpuPick.SelectedIndex = 0;
+        _gpuPick.SelectedIndexChanged += (_, _) =>
+        {
+            if (_lastTemperature is { } last)
+                ShowTemperature(last);
+        };
+        _toolTip.SetToolTip(_gpuPick, "Which GPU to show (with an SLI pair or a dual-GPU card); the watchdog always acts on the hottest");
+        temp.Controls.AddRange([_gpuPick, _temperature, _temperatureNote, _usage]);
         gpu.Controls.Add(temp);
         top.Controls.Add(gpu, 1, 0);
         return top;
@@ -284,16 +312,20 @@ internal sealed partial class MainForm : Form
     private void BuildSteps(TableLayoutPanel table)
     {
 
+        var setLine = BuildStepSetLine();
+        table.Controls.Add(setLine, 0, 0);
+        table.SetColumnSpan(setLine, 9);
+
         string[] headers = ["Step", "Executable", "", "Output folder (synced)", "", "", "Saves into", "State", "Passed"];
         for (var i = 0; i < headers.Length; i++)
         {
             var header = new Label { Text = headers[i], AutoSize = true, Font = new Font(Font, FontStyle.Bold) };
-            table.Controls.Add(header, i, 0);
+            table.Controls.Add(header, i, 1);
             if (headers[i] == "Passed")
                 _toolTip.SetToolTip(header, "The step's checkbox in the inventory sheet for the loaded card (POST?, Stress Test?, VRAM Test?, Benchmark?)");
         }
 
-        var rowIndex = 1;
+        var rowIndex = 2;
         foreach (var step in _config.Steps)
         {
             var implemented = ImplementedSteps.Contains(step.Id, StringComparer.OrdinalIgnoreCase);
@@ -468,6 +500,8 @@ internal sealed partial class MainForm : Form
             row.Check.CheckedChanged += (_, _) =>
             {
                 row.UpdateEnabled(_runner is not null);
+                RememberTick(row);
+                ShowMatchingSet();
                 RefreshTargets();
             };
             row.ExePath.Leave += (_, _) => SaveStepSettings(row);
@@ -487,9 +521,19 @@ internal sealed partial class MainForm : Form
         UpdateTeraBoxOpen();
         WireAfterburner();
         WireSounds();
+        WireStepSets();
+        WireCooler();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
+        _lookup.Click += async (_, _) => await LookupCardAsync();
+        _toolTip.SetToolTip(_lookup, "Open the detected card in TechPowerUp's database (GPU-Z's own Lookup: the board's page, else the GPU's)");
         _start.Click += async (_, _) => await StartJobAsync();
+        _rerun.Click += async (_, _) => await StartJobAsync(_rerunPlan);
+        _toolTip.SetToolTip(_rerun, "Run only the steps that failed or were skipped, for the same card; the passed steps' screenshots are kept");
         _cancel.Click += (_, _) => _runner?.Cancel("Cancelled by the operator.");
+        _openLog.Click += (_, _) => OpenLatestLog();
+        _toolTip.SetToolTip(_openLog, "Open the last job's log (the runner keeps the last 10 jobs' logs)");
+        _console.LineWritten += line => _jobLog?.Write(line);
+        _openLog.Enabled = JobLog.Latest(LogsFolder) is not null;
 
         _cardSuggestions = new SuggestionList<CardSummary>(_cardId, this, c => c.CardId, c => [c.Model, c.Condition]);
         _cardId.TextChanged += (_, _) => OnCardIdChanged();
@@ -515,7 +559,10 @@ internal sealed partial class MainForm : Form
 
     private async Task OnLoadedAsync()
     {
-        _console.Write(ConsoleLevel.Info, "app", $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)}.");
+        _console.Write(ConsoleLevel.Info, "app",
+            $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)} in {AppInfo.SinceStart.TotalSeconds:0.0} s.");
+        await Task.Yield(); // let the form paint before the rest
+        RestoreDimmersAfterCrash();
         if (!AppInfo.IsElevated)
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
 
@@ -559,10 +606,24 @@ internal sealed partial class MainForm : Form
 
     private void ShowTemperature(TemperatureEvent e)
     {
-        // With several GPUs (SLI, a dual-GPU card) the tile shows the hottest and says which one it is.
-        var which = e.GpuCount > 1 ? $"{e.GpuLabel}, hottest of {e.GpuCount} GPUs" : e.GpuLabel ?? "GPU";
-        _temperature.Text = e.Celsius is { } c ? $"GPU {c:0} °C" : "GPU — °C";
-        switch (e.Level)
+        _lastTemperature = e;
+        var readings = e.Readings ?? [];
+        UpdateGpuPick(readings);
+
+        // With several GPUs (SLI, a dual-GPU card) the box shows the hottest, or the one picked, and says which.
+        var picked = _gpuPick.SelectedItem as string is { } label && label != HottestGpu
+            ? readings.FirstOrDefault(r => r.Label == label)
+            : null;
+        var shown = picked ?? GpuReadings.Hottest(readings);
+        var which = picked is not null ? picked.Label
+            : e.GpuCount > 1 ? $"{e.GpuLabel}, hottest of {e.GpuCount} GPUs" : e.GpuLabel ?? "GPU";
+        var celsius = picked?.Celsius ?? e.Celsius;
+        var level = picked is null || !_config.Watchdog.Enabled ? e.Level : TemperatureWatchdog.Classify(picked.Celsius, _config.Watchdog);
+        if (e.Level >= TemperatureLevel.Warning && picked is not null && picked.Label != e.GpuLabel)
+            which += $"{Environment.NewLine}Hottest: {e.GpuLabel} at {e.Celsius:0} °C";
+        _usage.Text = shown?.UsageAndFan ?? string.Empty;
+        _temperature.Text = celsius is { } c ? $"GPU {c:0} °C" : "GPU — °C";
+        switch (level)
         {
             case TemperatureLevel.Warning:
             case TemperatureLevel.Critical:
@@ -584,6 +645,75 @@ internal sealed partial class MainForm : Form
                 _temperatureNote.ForeColor = SystemColors.GrayText;
                 _temperatureNote.Text = _config.Watchdog.Enabled ? "No temperature sensor found." : "Watchdog disabled in config.";
                 break;
+        }
+    }
+
+    /// <summary>Keeps the GPU drop-down's list in step with the GPUs read; the choice stays while its GPU is there.</summary>
+    private void UpdateGpuPick(IReadOnlyList<GpuReading> readings)
+    {
+        var labels = new[] { HottestGpu }.Concat(readings.Select(r => r.Label)).ToList();
+        if (!labels.SequenceEqual(_gpuPick.Items.Cast<string>()))
+        {
+            var chosen = _gpuPick.SelectedItem as string;
+            _gpuPick.Items.Clear();
+            _gpuPick.Items.AddRange([.. labels]);
+            _gpuPick.SelectedItem = chosen is not null && labels.Contains(chosen) ? chosen : HottestGpu;
+        }
+
+        _gpuPick.Enabled = readings.Count > 1;
+    }
+
+    /// <summary>Greyed out until GPU-Z has detected a card, during a job, and while a lookup runs.</summary>
+    private void UpdateLookup() => _lookup.Enabled = _dumpCard is not null && _runner is null && !_lookingUp;
+
+    /// <summary>
+    /// Lookup: GPU-Z's own Lookup button pressed in a GPU-Z opened on the card (it alone can build TechPowerUp's
+    /// board link), or the database's search for the model when that can't be done.
+    /// </summary>
+    private async Task LookupCardAsync()
+    {
+        if (_dumpCard is not { } card)
+            return;
+
+        _lookingUp = true;
+        UpdateLookup();
+        try
+        {
+            var gpuz = _config.GetStep("gpuz");
+            var pressed = false;
+            if (gpuz is not null && File.Exists(gpuz.ExePath))
+            {
+                _console.Write(ConsoleLevel.Info, "gpuz", $"Looking {card.Name} up through GPU-Z.");
+                try
+                {
+                    pressed = await Task.Run(() => GpuLookup.PressGpuZLookupAsync(gpuz.ExePath, gpuz.WindowTitle, card.Name,
+                        message => BeginInvoke(() => _console.Write(ConsoleLevel.Info, "gpuz", message)), _appClosing.Token));
+                }
+                catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    _console.Write(ConsoleLevel.Warning, "gpuz", $"GPU-Z's Lookup didn't work: {ex.Message}");
+                }
+            }
+
+            if (!pressed)
+            {
+                var url = GpuLookup.SearchUrl(GpuZDump.SuggestModel(card.Name));
+                _console.Write(ConsoleLevel.Info, "gpuz", $"Opening TechPowerUp's search for {GpuZDump.SuggestModel(card.Name)}.");
+                using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // App closing.
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            _console.Write(ConsoleLevel.Warning, "gpuz", $"Could not open the browser: {ex.Message}");
+        }
+        finally
+        {
+            _lookingUp = false;
+            UpdateLookup();
         }
     }
 
@@ -1025,6 +1155,7 @@ internal sealed partial class MainForm : Form
         var problems = JobValidator.Validate(_config, card, CheckedStepIds());
         _problems.Text = problems.Count == 0 ? string.Empty : problems[0] + (problems.Count > 1 ? $" (+{problems.Count - 1} more)" : string.Empty);
         _start.Enabled = _runner is null && problems.Count == 0;
+        UpdateRerun();
     }
 
     private async Task DetectCardAsync(bool fillModel)
@@ -1069,6 +1200,7 @@ internal sealed partial class MainForm : Form
             if (_temperatureSource is not null)
                 _temperatureSource.IntegratedGpuNames = _integratedGpuNames;
 
+            UpdateLookup();
             _afterburnerGpus = AfterburnerGpu.FromGpuZ(cards);
             _ = LabelAfterburnerAsync();
         }
@@ -1276,6 +1408,7 @@ internal sealed partial class MainForm : Form
         _writeResults.Visible = _pending is not null;
         _writeResults.Enabled = idle && _pending is not null && _inventory is not null;
         _cardId.Enabled = _sheetId.Enabled = _runner is null && !_sheetBusy;
+        UpdateCoolerEnabled();
     }
 
     /// <summary>Typing another Card ID unloads the loaded card: a job then writes nothing until it is loaded.</summary>
@@ -1300,6 +1433,7 @@ internal sealed partial class MainForm : Form
         _condition.ForeColor = SystemColors.GrayText;
         foreach (var row in _rows)
             row.SetPassed(null);
+        ShowCooler([], null);
     }
 
     private async Task LoadCardAsync()
@@ -1381,6 +1515,7 @@ internal sealed partial class MainForm : Form
 
         var condition = card.Condition.Length == 0 ? InventoryValues.Unknown : card.Condition;
         ShowCondition(condition);
+        _ = LoadCoolerChoicesAsync(card);
         foreach (var row in _rows)
             row.SetPassed(card.Steps.TryGetValue(row.Config.Id, out var ticked) ? ticked : null);
 
@@ -1392,9 +1527,26 @@ internal sealed partial class MainForm : Form
                 $"This card was found defective before (Overall Condition: {condition}). The form works as usual, e.g. to re-test it after a repair.");
         }
 
-        if (card.IsPassive && _rows.FirstOrDefault(r => r.Config.Id == "furmark") is { } furmark && furmark.Check.Checked)
+        if (card.IsPassive)
+            UntickFurMarkForPassiveCard();
+    }
+
+    /// <summary>A passive card (no fans): FurMark is unticked for it, since its load would overheat the card.</summary>
+    private void UntickFurMarkForPassiveCard()
+    {
+        if (_rows.FirstOrDefault(r => r.Config.Id == "furmark") is { } furmark && furmark.Check.Checked)
         {
-            furmark.Check.Checked = false;
+            // For this card only: the remembered ticks keep FurMark for the next card.
+            _notRemembering = true;
+            try
+            {
+                furmark.Check.Checked = false;
+            }
+            finally
+            {
+                _notRemembering = false;
+            }
+
             _console.Write(ConsoleLevel.Warning, "furmark",
                 "Passive cooler: FurMark is unticked so its load doesn't overheat the card. Ticking it again asks to confirm at Start.");
         }
@@ -1529,10 +1681,23 @@ internal sealed partial class MainForm : Form
 
     // ---------------------------------------------------------------- job
 
-    private async Task StartJobAsync()
+    /// <summary>
+    /// Rerun failed is offered after a failed job (not a Cancel or a watchdog abort), for the same card only: changing
+    /// Brand, Model, Variant, Suffix or the loaded Card ID turns it off.
+    /// </summary>
+    private void UpdateRerun()
+    {
+        var plan = _rerunPlan;
+        var sameCard = plan is not null && plan.Card == CurrentCard()
+                       && string.Equals(plan.CardId, _loadedCard?.CardId, StringComparison.OrdinalIgnoreCase);
+        _rerun.Enabled = _runner is null && sameCard;
+        _rerun.Text = plan is null ? "Rerun failed" : $"Rerun failed ({plan.Steps.Count})";
+    }
+
+    private async Task StartJobAsync(RerunPlan? rerun = null)
     {
         var card = CurrentCard();
-        var stepIds = CheckedStepIds();
+        var stepIds = rerun is null ? CheckedStepIds() : rerun.Steps.Select(s => s.Id).ToList();
         var problems = JobValidator.Validate(_config, card, stepIds);
         if (problems.Count > 0)
         {
@@ -1543,6 +1708,22 @@ internal sealed partial class MainForm : Form
 
         if (!ConfirmDiscardPending("start a new job"))
             return;
+
+        // GPU-Z's card against the form: a card loaded under the wrong Card ID, or one on fewer PCIe lanes than it has.
+        if (CardCheck.Reasons(_dumpCard, card.Model) is { Count: > 0 } reasons)
+        {
+            var nl = Environment.NewLine;
+            var answer = MessageBox.Show(this,
+                string.Join(nl + nl, reasons) + nl + nl + "Start anyway?",
+                "GpuBenchRunner", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes)
+            {
+                _console.Write(ConsoleLevel.Info, "app", "Job not started: " + string.Join(" ", reasons));
+                return;
+            }
+
+            _console.Write(ConsoleLevel.Warning, "app", "Started anyway: " + string.Join(" ", reasons));
+        }
 
         // A passive card had FurMark unticked when it was loaded; ticking it again needs a yes.
         if (_loadedCard is { IsPassive: true } passive && stepIds.Contains("furmark", StringComparer.OrdinalIgnoreCase))
@@ -1570,10 +1751,13 @@ internal sealed partial class MainForm : Form
         foreach (var row in _rows)
             row.SetState(StepState.Pending);
 
-        var planned = _rows.Where(r => r.IsChecked)
-            .Select(r => new PlannedStep(CreateStep(r.Config), r.Config))
+        var planned = (rerun?.Steps ?? _rows.Where(r => r.IsChecked).Select(r => r.Config))
+            .Select(c => new PlannedStep(CreateStep(c), c))
             .ToList();
-        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events);
+        _rerunPlan = null;
+        StartJobLog(card);
+        var runner = new JobRunner(planned, card, _config.ResolveStagingFolder(), _events, diagnosticsFolder: _jobLog?.Folder,
+            carried: rerun?.Carried);
         _runner = runner;
         SetRunning(true);
         PauseScreenDimmers();
@@ -1593,6 +1777,7 @@ internal sealed partial class MainForm : Form
             };
             PlayJobEndSound(result);
             ReportSteamOffline(result);
+            OfferRerun(runner, result, planned, card, sheetCard?.CardId);
 
             var jobEnded = DateTime.UtcNow;
             await WriteJobResultsAsync(sheetCard, result);
@@ -1614,11 +1799,57 @@ internal sealed partial class MainForm : Form
         finally
         {
             RestoreScreenDimmers();
+            StopJobLog();
             _watchdog?.SetJob(null);
             _runner = null;
             SetRunning(false);
             if (_closeAfterJob)
                 Close();
+        }
+    }
+
+    /// <summary>The job logs' folder: the last <see cref="JobLog.Keep"/> jobs, each in its own folder.</summary>
+    private string LogsFolder => Path.Combine(_userDir, "logs");
+
+    /// <summary>Starts the job's log, named after its start and the card (Card ID when loaded, then brand and model).</summary>
+    private void StartJobLog(CardInfo card)
+    {
+        try
+        {
+            var label = string.Join(' ', new[] { _loadedCard?.CardId, card.Brand, card.Model, card.Variant, card.Suffix }
+                .Where(s => !string.IsNullOrWhiteSpace(s)));
+            _jobLog = JobLog.Start(LogsFolder, DateTime.Now, label);
+            _console.Write(ConsoleLevel.Info, "app", $"Job log: {_jobLog.FilePath}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _jobLog = null;
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not start the job's log: {ex.Message}");
+        }
+    }
+
+    private void StopJobLog()
+    {
+        _jobLog?.Dispose();
+        _jobLog = null;
+        _openLog.Enabled = JobLog.Latest(LogsFolder) is not null;
+    }
+
+    private void OpenLatestLog()
+    {
+        if (JobLog.Latest(LogsFolder) is not { } log)
+        {
+            _console.Write(ConsoleLevel.Info, "app", "No job has been logged yet.");
+            return;
+        }
+
+        try
+        {
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(log) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _console.Write(ConsoleLevel.Warning, "app", $"Could not open {log}: {ex.Message}");
         }
     }
 
@@ -1630,7 +1861,7 @@ internal sealed partial class MainForm : Form
     {
         try
         {
-            _dimmerPause = ScreenDimmers.Pause();
+            _dimmerPause = ScreenDimmers.Pause(DimmerRecordPath);
             if (_dimmerPause.Windows.Count > 0)
                 _console.Write(ConsoleLevel.Info, "app",
                     $"Paused {string.Join(", ", _dimmerPause.Programs)}'s screen dimming for the job, so screenshots aren't darkened; it comes back when the job ends.");
@@ -1641,6 +1872,18 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    /// <summary>Where the runner notes a dimmer's hidden windows during a job, to show them again after a crash.</summary>
+    private string DimmerRecordPath => Path.Combine(_userDir, "hidden-dimmers.json");
+
+    /// <summary>At startup: shows a dimmer's windows that a crashed or killed runner left hidden.</summary>
+    private void RestoreDimmersAfterCrash()
+    {
+        var restored = ScreenDimmers.RestoreAfterCrash(DimmerRecordPath);
+        if (restored.Count > 0)
+            _console.Write(ConsoleLevel.Warning, "app",
+                $"The runner closed during a job without bringing back {string.Join(", ", restored)}'s screen dimming; it is back now.");
+    }
+
     private void RestoreScreenDimmers()
     {
         if (_dimmerPause is not { } pause)
@@ -1649,6 +1892,26 @@ internal sealed partial class MainForm : Form
         pause.Dispose();
         if (pause.Windows.Count > 0 && !IsDisposed)
             _console.Write(ConsoleLevel.Info, "app", $"{string.Join(", ", pause.Programs)}'s screen dimming is back.");
+    }
+
+    /// <summary>After a failed job: the steps to rerun (failed or skipped) and the passed ones to keep, in run order.</summary>
+    private void OfferRerun(JobRunner runner, JobResult result, IReadOnlyList<PlannedStep> planned, CardInfo card, string? cardId)
+    {
+        if (!JobRunner.CanRerun(result))
+            return;
+        var kept = runner.Passed;
+        var steps = result.Steps.Keys
+            .Where(id => !kept.Any(k => k.Planned.Config.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            .Select(id => _config.GetStep(id))
+            .OfType<StepConfig>()
+            .ToList();
+        if (steps.Count == 0)
+            return;
+
+        _rerunPlan = new RerunPlan(card, cardId, steps, kept);
+        _console.Write(ConsoleLevel.Info, "app",
+            $"Rerun failed runs {string.Join(", ", steps.Select(s => s.DisplayName))} again for this card" +
+            (kept.Count > 0 ? $", keeping {string.Join(", ", kept.Select(k => k.Planned.Config.DisplayName))}'s screenshots." : "."));
     }
 
     private IBenchmarkStep CreateStep(StepConfig config) => config.Id switch
@@ -1665,19 +1928,24 @@ internal sealed partial class MainForm : Form
     {
         _cancel.Enabled = running;
         _detect.Enabled = !running;
-        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId })
+        UpdateLookup();
+        foreach (var field in new Control[] { _brand, _model, _variant, _suffix, _teraBoxPath, _teraBoxBrowse, _afterburnerPath, _afterburnerBrowse, _afterburnerEnabled, _cardId, _sheetId, _stepSet, _saveStepSet })
             field.Enabled = !running;
         UpdateTeraBoxOpen();
         UpdateAfterburnerOpen();
         UpdateInventoryControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
+        ShowMatchingSet();
 
         if (running)
             _countdown.ForeColor = SystemColors.ControlText;
         RefreshTargets();
     }
 }
+
+/// <summary>A failed job's rerun: the same card, the steps to run again, and the passed steps carried over.</summary>
+internal sealed record RerunPlan(CardInfo Card, string? CardId, IReadOnlyList<StepConfig> Steps, IReadOnlyList<CarriedStep> Carried);
 
 /// <summary>A job's results that could not be written to the inventory sheet yet.</summary>
 internal sealed record PendingResults(string CardId, InventoryResults Results);

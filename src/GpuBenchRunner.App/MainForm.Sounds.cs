@@ -71,7 +71,9 @@ internal sealed partial class MainForm
         _savedVolume = Math.Clamp(_config.Sounds.Volume, 0, 100);
         _soundVolume.Value = _savedVolume;
         ShowVolume();
-        FillSoundDevices();
+        // The device list is filled once the form is shown (CheckSoundDevice), so listing devices doesn't delay it.
+        _soundDevice.Items.Add(new SoundDeviceItem(_config.Sounds.OutputDevice.Trim(), _config.Sounds.OutputDevice.Trim() is { Length: > 0 } d ? d : "Windows default"));
+        _soundDevice.SelectedIndex = 0;
     }
 
     private void WireSounds()

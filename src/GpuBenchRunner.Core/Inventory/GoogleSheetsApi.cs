@@ -17,6 +17,12 @@ public interface ISheetsApi
 
     /// <summary>Writes the cells as raw values (booleans tick checkboxes) in one request.</summary>
     Task UpdateCellsAsync(IReadOnlyList<CellUpdate> updates, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The choices of a cell's drop-down (its data validation, "one of a list"), in the sheet's order; empty when the
+    /// cell has no such drop-down.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetChoicesAsync(string cell, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The Google Sheets REST API (v4) for one spreadsheet, signed in as a service account.</summary>
@@ -49,6 +55,37 @@ public sealed class GoogleSheetsApi(HttpClient http, GoogleServiceAccount accoun
             Content = JsonContent.Create(payload),
         };
         using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<string>> GetChoicesAsync(string cell, CancellationToken cancellationToken = default)
+    {
+        var url = $"{BaseUrl}{Uri.EscapeDataString(spreadsheetId)}?ranges={Uri.EscapeDataString(cell)}&includeGridData=true" +
+                  "&fields=sheets.data.rowData.values.dataValidation";
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return ParseChoices(body);
+    }
+
+    /// <summary>The <c>ONE_OF_LIST</c> values of the first cell in a <c>spreadsheets.get</c> answer.</summary>
+    internal static IReadOnlyList<string> ParseChoices(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        try
+        {
+            var condition = doc.RootElement.GetProperty("sheets")[0].GetProperty("data")[0].GetProperty("rowData")[0]
+                .GetProperty("values")[0].GetProperty("dataValidation").GetProperty("condition");
+            if (condition.GetProperty("type").GetString() != "ONE_OF_LIST")
+                return [];
+            return condition.GetProperty("values").EnumerateArray()
+                .Select(v => v.TryGetProperty("userEnteredValue", out var value) ? value.GetString() ?? string.Empty : string.Empty)
+                .Where(v => v.Length > 0)
+                .ToList();
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException)
+        {
+            return []; // no drop-down on that cell
+        }
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
