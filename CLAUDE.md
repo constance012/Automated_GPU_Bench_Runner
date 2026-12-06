@@ -197,7 +197,13 @@ warning breaks the build.
   cell's `ONE_OF_LIST` data validation (`ISheetsApi.GetChoicesAsync`, spreadsheets.get with grid data) and write the
   value. `GpuReading` carries `LoadPercent`/`FanRpm`/`FanPercent` and `TemperatureEvent.Readings` every GPU for the
   form's GPU drop-down. `ScreenDimmers.Pause(recordPath)` notes hidden windows in `hidden-dimmers.json`;
-  `RestoreAfterCrash` shows them at the next start when the same process still owns them.
+  `RestoreAfterCrash` shows them at the next start when the same process still owns them. Lookup (`GpuLookup`, GpuZ/):
+  GPU-Z's link is `gpu-z.com/gpu-specs/lookup?gpu=<prefix>-VVVV:DDDD-SSSS:YYYY.<rev>.<memMB>.<clock>.<boost>.<suffix>`
+  (vendor:device, subvendor:subsys, `gpurevision`, `memsize`, `clockgpudefault`, `clockgpuboostdefault` from the dump);
+  the prefix and suffix are a checksum not in the dump, and without them TechPowerUp lands on its front page (checked),
+  so `PressGpuZLookupAsync` starts GPU-Z, selects the discrete card (`GpuZStep.FindCard`), sends `BM_CLICK` to its
+  "Lookup" button and closes it; fallback `SearchUrl` (`techpowerup.com/gpu-specs/?q=<model>`, checked). TechPowerUp
+  blocks automated fetches (bot check, 403), so don't probe it from a session.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
