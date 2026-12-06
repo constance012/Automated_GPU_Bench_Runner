@@ -197,7 +197,7 @@ internal sealed partial class MainForm : Form
         var cardRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
         _cardId.Margin = new Padding(3, 4, 3, 3);
         _condition.Margin = new Padding(8, 8, 8, 0);
-        cardRow.Controls.AddRange([_cardId, _loadCard, _refreshCards, _condition, _writeResults]);
+        cardRow.Controls.AddRange([_cardId, _loadCard, _refreshCards, _condition, _coolerLabel, _cooler, _writeResults]);
         fields.Controls.Add(cardRow, 1, 0);
         fields.SetColumnSpan(cardRow, 3);
 
@@ -501,6 +501,7 @@ internal sealed partial class MainForm : Form
         WireAfterburner();
         WireSounds();
         WireStepSets();
+        WireCooler();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _start.Click += async (_, _) => await StartJobAsync();
         _rerun.Click += async (_, _) => await StartJobAsync(_rerunPlan);
@@ -1300,6 +1301,7 @@ internal sealed partial class MainForm : Form
         _writeResults.Visible = _pending is not null;
         _writeResults.Enabled = idle && _pending is not null && _inventory is not null;
         _cardId.Enabled = _sheetId.Enabled = _runner is null && !_sheetBusy;
+        UpdateCoolerEnabled();
     }
 
     /// <summary>Typing another Card ID unloads the loaded card: a job then writes nothing until it is loaded.</summary>
@@ -1324,6 +1326,7 @@ internal sealed partial class MainForm : Form
         _condition.ForeColor = SystemColors.GrayText;
         foreach (var row in _rows)
             row.SetPassed(null);
+        ShowCooler([], null);
     }
 
     private async Task LoadCardAsync()
@@ -1405,6 +1408,7 @@ internal sealed partial class MainForm : Form
 
         var condition = card.Condition.Length == 0 ? InventoryValues.Unknown : card.Condition;
         ShowCondition(condition);
+        _ = LoadCoolerChoicesAsync(card);
         foreach (var row in _rows)
             row.SetPassed(card.Steps.TryGetValue(row.Config.Id, out var ticked) ? ticked : null);
 
@@ -1416,7 +1420,14 @@ internal sealed partial class MainForm : Form
                 $"This card was found defective before (Overall Condition: {condition}). The form works as usual, e.g. to re-test it after a repair.");
         }
 
-        if (card.IsPassive && _rows.FirstOrDefault(r => r.Config.Id == "furmark") is { } furmark && furmark.Check.Checked)
+        if (card.IsPassive)
+            UntickFurMarkForPassiveCard();
+    }
+
+    /// <summary>A passive card (no fans): FurMark is unticked for it, since its load would overheat the card.</summary>
+    private void UntickFurMarkForPassiveCard()
+    {
+        if (_rows.FirstOrDefault(r => r.Config.Id == "furmark") is { } furmark && furmark.Check.Checked)
         {
             // For this card only: the remembered ticks keep FurMark for the next card.
             _notRemembering = true;
