@@ -119,9 +119,9 @@ FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defau
 You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
 matched by `id`.
 
-The form has two tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens)
-and **Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows). The tabs are as tall as the
-Steps tab needs and the console gets the rest of the window, also on a scaled display.
+The form has three tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens),
+**Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows) and **Driver** (v1.4.0, below). The
+tabs are as tall as the tallest tab needs and the console gets the rest of the window, also on a scaled display.
 
 Around the steps (v1.3.1):
 
@@ -144,11 +144,34 @@ Around the steps (v1.3.1):
   the same card, keeping the passed steps' screenshots, then saves them all.
 - If the runner closes during a job without bringing a screen dimmer back, its next start does.
 
+The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on demand:
+
+- **Card** shows the card's installed driver and the newest one known for it; **Check for newer** asks NVIDIA's own
+  driver lookup (NVIDIA cards). Start warns in the console when the installed driver is older.
+- **Install driver** gets the newest package for the card, removes the installed driver with
+  [DDU](https://www.wagnardsoft.com/) (its path on the tab), restarts Windows and installs the package silently. The
+  runner carries on by itself after the restart: a scheduled task starts it at sign-in, with administrator rights and no
+  UAC prompt. With **Install in Safe Mode** ticked, DDU runs in Safe Mode (one more restart). Sign in after the restart,
+  or let Microsoft's Autologon do it; the tab says whether auto sign-in is on. The runner never handles the password.
+- NVIDIA's driver is downloaded: the newest WHQL driver NVIDIA offers for the card (Game Ready for GeForce, NVIDIA's
+  driver for professional cards for Quadro), else the newest for Windows 10 64-bit, else for Windows 8 64-bit (the
+  GeForce 6 and 7 series' 309.08, installed in Windows 8 compatibility mode).
+- AMD drivers are added by hand: download one package per family that shares a driver (one for the HD 2000/3000/4000
+  series, one for the HD 5000/6000 series…) and add it with **Add package…** (an installer, or any `.inf` in a folder it
+  unpacked to). NVIDIA packages can be added the same way.
+- The **driver cache** (default `%LocalAppData%\GpuBenchRunner\drivers`) keeps each package unpacked in a folder of its
+  own, without NVIDIA App, GeForce Experience or AMD Gaming Evolved (the display driver, HD Audio for the TV's sound,
+  PhysX and the vendor's control panel stay). A card gets the newest package whose `.inf` files list its hardware ID; an
+  older package is deleted only once a newer one supports all its cards.
+- **Uninstall driver and restart** removes the driver with DDU and restarts without installing one;
+  **Restart in Safe Mode** restarts into Safe Mode with the runner started there (only the Driver tab works in Safe
+  Mode), where the button restarts normally.
+
 Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
 a dual-GPU card, it watches every non-integrated GPU and acts on the hottest), `stagingFolder` (empty =
-`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath`, `afterburner` (`enabled`, `exePath`; below) and `inventory` (below). Exe paths and output folders picked in the
+`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath`, `afterburner` (`enabled`, `exePath`; below), `driver` (`dduPath`, `cacheFolder`, `installInSafeMode`; all set on the Driver tab) and `inventory` (below). Exe paths and output folders picked in the
 form are saved to `config.local.json` (each step row's **Open** opens the card's saved screenshot in the default image
 viewer, or its folder when it is not saved yet); earlier card values are kept in `form-history.json` and suggested as you type in Brand, Model, Variant and Suffix (any
 value containing the text, ignoring case). Both live
@@ -336,5 +359,5 @@ runtime is bundled. To update, extract the new zip over the old folder or into a
 
 ## Never commit
 
-Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`, job logs, and TeraBox
-cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
+Benchmark executables or installers, driver packages, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`,
+`driver-install.json`, job logs, and TeraBox cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
