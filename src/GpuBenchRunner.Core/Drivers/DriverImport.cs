@@ -47,6 +47,13 @@ public static class DriverImport
                     $"{Path.GetFileName(source)} holds no display driver .inf file: not a driver package (a web installer only downloads one).");
             }
 
+            // A folder above several unpacked packages (C:\AMD with two drivers in it) would mix their cards.
+            if (infs.Select(i => i.Version).Where(v => v is not null).Distinct().Count() > 1)
+            {
+                throw new DriverPackageException(
+                    $"{Path.GetFileName(source.TrimEnd(Path.DirectorySeparatorChar))} holds several driver versions; choose one package's own folder (the one holding its Setup.exe).");
+            }
+
             var ids = infs.SelectMany(i => i.HardwareIds).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
             var vendor = ids.GroupBy(HardwareIds.VendorOf).Where(g => g.Key is not null).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault()
                          ?? throw new DriverPackageException($"{Path.GetFileName(source)} is neither an NVIDIA nor an AMD display driver.");

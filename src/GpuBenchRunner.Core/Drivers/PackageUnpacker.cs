@@ -23,7 +23,7 @@ public static class PackageUnpacker
 
         throw new DriverPackageException(
             $"{Path.GetFileName(installer)} can't be unpacked here. Run it once so it unpacks itself (AMD's installers unpack to C:\\AMD), " +
-            "cancel the installation, and add that folder instead.");
+            "cancel the installation, then add that folder with Add package… → Unpacked folder….");
     }
 
     private static bool TryUnpackSevenZip(string installer, string target, IProgress<double>? progress, CancellationToken cancellationToken)
