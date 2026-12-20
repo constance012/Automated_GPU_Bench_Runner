@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (done, `v1.3.0`) → v1.3.1 quality of life (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (done, `v1.3.0`) → v1.3.1 quality of life (done, `v1.3.1`) → v1.4.0 driver install (in progress).
 
 ## Git workflow
 

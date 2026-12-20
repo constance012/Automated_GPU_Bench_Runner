@@ -34,7 +34,8 @@ client's folder backup uploads them.
 | v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs, release `v1.1.0` | done (`v1.1.0`) |
 | v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room, release `v1.2.0` | done (`v1.2.0`) |
 | v1.3.0 | Steam game benchmark: start Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game with a graphics preset, then file the Afterburner screenshot of its benchmark, release `v1.3.0` | done (`v1.3.0`) |
-| v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | in progress |
+| v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | done (`v1.3.1`) |
+| v1.4.0 | Driver install: the newest driver for the card (NVIDIA downloaded, AMD added by hand) from a local cache, DDU, restart, silent install | in progress |
 
 ## Layout
 
