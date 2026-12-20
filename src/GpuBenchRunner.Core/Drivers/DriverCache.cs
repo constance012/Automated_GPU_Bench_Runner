@@ -52,7 +52,44 @@ public sealed class DriverCache
 
         index.Packages.RemoveAll(p => !Directory.Exists(Path.Combine(folder, p.Id)));
         index.Latest = new Dictionary<string, KnownDriver>(index.Latest, StringComparer.Ordinal);
-        return new DriverCache(folder, index);
+        var cache = new DriverCache(folder, index);
+        cache.RereadOldCardLists();
+        return cache;
+    }
+
+    /// <summary>Packages added before the card lists came from the models sections only get their list read again, once.</summary>
+    private void RereadOldCardLists()
+    {
+        var changed = false;
+        for (var i = 0; i < _index.Packages.Count; i++)
+        {
+            var package = _index.Packages[i];
+            if (package.CardListFormat >= DriverPackage.CurrentCardListFormat)
+                continue;
+            try
+            {
+                var ids = DriverImport.DisplayInfs(PathOf(package)).SelectMany(inf => inf.HardwareIds)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                _index.Packages[i] = package with { HardwareIds = ids, CardListFormat = DriverPackage.CurrentCardListFormat };
+                changed = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Read again next time.
+            }
+        }
+
+        if (changed)
+        {
+            try
+            {
+                Save();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Kept in memory; saved with the next change.
+            }
+        }
     }
 
     public void Save()
@@ -101,6 +138,7 @@ public sealed class DriverCache
     /// <summary>Adds an unpacked package already moved to its folder (<see cref="DriverPackage.Id"/>) and prunes older ones.</summary>
     public IReadOnlyList<DriverPackage> Add(DriverPackage package)
     {
+        package = package with { CardListFormat = DriverPackage.CurrentCardListFormat };
         _index.Packages.RemoveAll(p => p.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase));
         _index.Packages.Add(package);
         var removed = Superseded(_index.Packages);

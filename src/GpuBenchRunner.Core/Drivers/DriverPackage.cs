@@ -36,8 +36,16 @@ public sealed record DriverPackage
     /// <summary>The components left out when it was added (NVIDIA App, GeForce Experience, AMD Gaming Evolved…).</summary>
     public IReadOnlyList<string> Removed { get; init; } = [];
 
-    /// <summary>Every PCI ID its display <c>.inf</c> files list (<c>PCI\VEN_10DE&amp;DEV_1B06</c>), sorted.</summary>
+    /// <summary>The cards its display <c>.inf</c> files install for (<c>PCI\VEN_10DE&amp;DEV_1B06</c>), sorted.</summary>
     public required IReadOnlyList<string> HardwareIds { get; init; }
+
+    /// <summary>
+    /// How <see cref="HardwareIds"/> was read: 1 = from the models sections only (v1.4.0's fix). Packages read before
+    /// (0, every PCI ID in the file, excluded cards included) get their list read again when the cache loads.
+    /// </summary>
+    public int CardListFormat { get; init; }
+
+    public const int CurrentCardListFormat = 1;
 
     public Version ParsedVersion => System.Version.TryParse(Version, out var v) ? v : new Version(0, 0);
 
