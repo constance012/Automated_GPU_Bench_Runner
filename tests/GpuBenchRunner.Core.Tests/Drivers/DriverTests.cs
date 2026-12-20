@@ -88,13 +88,23 @@ public sealed class DriverTests : IDisposable
         [Manufacturer]
         %ATI% = ATI.Mfg, NTamd64.10.0...16299, NTamd64.10.0
         [ControlFlags]
-        ExcludeFromSelect = PCI\VEN_1002&DEV_6898, PCI\VEN_1002&DEV_6738
+        ExcludeFromSelect = PCI\VEN_1002&DEV_6738
         [ATI.Mfg.NTamd64.10.0...16299]
-        "AMD Radeon HD 7900 Series" = ati2mtag_TahitiNA, PCI\VEN_1002&DEV_6798
+        "AMD Radeon HD 7900 Series" = ati2mtag_R575, PCI\VEN_1002&DEV_6798
+        "ATI Radeon HD 5800 Series" = ati2mtag_Legacy, PCI\VEN_1002&DEV_6898
+        "ATI Radeon HD 4800 Series" = ati2mtag_Legacy, PCI\VEN_1002&DEV_9440&SUBSYS_00000000
         [ATI.Mfg.NTamd64.10.0]
-        "AMD Radeon R9 200 Series" = ati2mtag_TahitiNA, PCI\VEN_1002&DEV_6810&SUBSYS_00000000
+        "AMD Radeon R9 200 Series" = ati2mtag_R575, PCI\VEN_1002&DEV_6810&SUBSYS_00000000
+        [ati2mtag_R575]
+        FeatureScore=CF
+        CopyFiles=DS.Graphics
+        AddReg = ati2mtag_SoftwareDeviceSettings
+        [ati2mtag_R575.Services]
+        AddService = amdkmdag, 0x00000002, ati2mtag_Service_Inst
         [ati2mtag_Legacy]
-        HKR,, LegacyDevice, %REG_SZ%, "PCI\VEN_1002&DEV_9440"
+        FeatureScore=CF
+        [ati2mtag_Legacy.Services]
+        AddService = ,0x00000002
         [Strings]
         ATI = "Advanced Micro Devices, Inc."
         """;
@@ -106,7 +116,7 @@ public sealed class DriverTests : IDisposable
     private const string Hd4870 = @"PCI\VEN_1002&DEV_9440";
 
     [Fact]
-    public void Only_the_models_sections_cards_count_not_excluded_or_legacy_ones()
+    public void Only_cards_the_models_sections_point_at_a_real_install_count_not_excluded_or_null_driver_ones()
     {
         var inf = InfFile.Parse("c0123.inf", AmdGcnInf);
 
