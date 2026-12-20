@@ -157,8 +157,9 @@ The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on 
   driver for professional cards for Quadro), else the newest for Windows 10 64-bit, else for Windows 8 64-bit (the
   GeForce 6 and 7 series' 309.08, installed in Windows 8 compatibility mode).
 - AMD drivers are added by hand: download one package per family that shares a driver (one for the HD 2000/3000/4000
-  series, one for the HD 5000/6000 series…) and add it with **Add package…** (an installer, or any `.inf` in a folder it
-  unpacked to). NVIDIA packages can be added the same way.
+  series, one for the HD 5000/6000 series…) and add it with **Add package…**: **Installer or zip…** for the download itself, or
+  **Unpacked folder…** for the folder an installer unpacked itself to (AMD's go to `C:\AMD`; when the runner can't
+  unpack an installer, run it once, cancel it and add that folder). NVIDIA packages can be added the same way.
 - The **driver cache** (default `%LocalAppData%\GpuBenchRunner\drivers`) keeps each package unpacked in a folder of its
   own, without NVIDIA App, GeForce Experience or AMD Gaming Evolved (the display driver, HD Audio for the TV's sound,
   PhysX and the vendor's control panel stay). A card gets the newest package whose `.inf` files list its hardware ID; an
