@@ -40,12 +40,13 @@ public sealed record DriverPackage
     public required IReadOnlyList<string> HardwareIds { get; init; }
 
     /// <summary>
-    /// How <see cref="HardwareIds"/> was read: 1 = from the models sections only (v1.4.0's fix). Packages read before
-    /// (0, every PCI ID in the file, excluded cards included) get their list read again when the cache loads.
+    /// How <see cref="HardwareIds"/> was read: 2 = cards the models sections point at an install section that installs
+    /// something (not AMD's null-driver ati2mtag_Legacy). Packages read an older way (0: every PCI ID in the file; 1: every
+    /// models line) get their list read again when the cache loads.
     /// </summary>
     public int CardListFormat { get; init; }
 
-    public const int CurrentCardListFormat = 1;
+    public const int CurrentCardListFormat = 2;
 
     public Version ParsedVersion => System.Version.TryParse(Version, out var v) ? v : new Version(0, 0);
 
