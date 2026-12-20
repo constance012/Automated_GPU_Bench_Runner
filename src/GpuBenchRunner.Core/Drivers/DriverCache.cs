@@ -3,6 +3,9 @@ using GpuBenchRunner.Core.Config;
 
 namespace GpuBenchRunner.Core.Drivers;
 
+/// <summary>A cached package made redundant by a newer one that installs for all its cards.</summary>
+public sealed record Supersession(DriverPackage Old, DriverPackage By);
+
 /// <summary>The newest driver NVIDIA's lookup offered for a card, kept so Start can warn without going online.</summary>
 public sealed record KnownDriver(string DisplayVersion, DateTime CheckedUtc);
 
@@ -135,14 +138,18 @@ public sealed class DriverCache
         return DriverVersions.CompareRelease(looked, cached) > 0 ? looked : cached;
     }
 
-    /// <summary>Adds an unpacked package already moved to its folder (<see cref="DriverPackage.Id"/>) and prunes older ones.</summary>
-    public IReadOnlyList<DriverPackage> Add(DriverPackage package)
+    /// <summary>
+    /// Adds an unpacked package already moved to its folder (<see cref="DriverPackage.Id"/>) and deletes the older packages
+    /// it makes redundant. The package being added is never deleted, even when a newer cached one covers all its cards
+    /// (the operator added it on purpose).
+    /// </summary>
+    public IReadOnlyList<Supersession> Add(DriverPackage package)
     {
         package = package with { CardListFormat = DriverPackage.CurrentCardListFormat };
         _index.Packages.RemoveAll(p => p.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase));
         _index.Packages.Add(package);
-        var removed = Superseded(_index.Packages);
-        foreach (var old in removed)
+        var removed = Superseded(_index.Packages).Where(s => s.Old.Id != package.Id).ToList();
+        foreach (var (old, _) in removed)
         {
             _index.Packages.Remove(old);
             TryDeleteFolder(PathOf(old));
@@ -153,14 +160,20 @@ public sealed class DriverCache
     }
 
     /// <summary>
-    /// The packages a newer package of the same vendor makes redundant: one that lists every hardware ID they list.
+    /// The packages a newer package of the same vendor makes redundant (one that installs for every card they install
+    /// for), each with that newer package.
     /// </summary>
-    internal static IReadOnlyList<DriverPackage> Superseded(IReadOnlyList<DriverPackage> packages) =>
-        packages.Where(p => packages.Any(newer =>
-                !ReferenceEquals(newer, p) &&
-                newer.Vendor == p.Vendor &&
-                newer.ParsedVersion > p.ParsedVersion &&
-                p.HardwareIds.All(id => newer.HardwareIds.Contains(id, StringComparer.Ordinal))))
+    internal static IReadOnlyList<Supersession> Superseded(IReadOnlyList<DriverPackage> packages) =>
+        packages
+            .Select(p => new Supersession(p, packages
+                .Where(newer =>
+                    !ReferenceEquals(newer, p) &&
+                    newer.Vendor == p.Vendor &&
+                    newer.ParsedVersion > p.ParsedVersion &&
+                    p.HardwareIds.Count > 0 &&
+                    p.HardwareIds.All(id => newer.HardwareIds.Contains(id, StringComparer.Ordinal)))
+                .MaxBy(newer => newer.ParsedVersion)!))
+            .Where(s => s.By is not null)
             .ToList();
 
     public static void TryDeleteFolder(string folder)

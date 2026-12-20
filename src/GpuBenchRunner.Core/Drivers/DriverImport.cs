@@ -14,7 +14,7 @@ public static class DriverImport
     /// Adds <paramref name="source"/> (an installer or a folder) to the cache. <c>Added</c> is false when the same
     /// version was cached already; <c>Pruned</c> are the older packages the new one made redundant.
     /// </summary>
-    public static async Task<(DriverPackage Package, bool Added, IReadOnlyList<DriverPackage> Pruned)> AddAsync(
+    public static async Task<(DriverPackage Package, bool Added, IReadOnlyList<Supersession> Pruned)> AddAsync(
         DriverCache cache,
         string source,
         bool forWindows8,

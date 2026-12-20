@@ -669,13 +669,13 @@ internal sealed partial class MainForm
             _console.Write(ConsoleLevel.Warning, "driver", $"The card runs driver {adapter.DisplayDriverVersion}; {newest} is newer (Driver tab).");
     }
 
-    private void LogAdded(DriverPackage package, IReadOnlyList<DriverPackage> pruned)
+    private void LogAdded(DriverPackage package, IReadOnlyList<Supersession> pruned)
     {
         _console.Write(ConsoleLevel.Success, "driver",
             $"Added {package.Describe()} to the driver cache ({package.HardwareIds.Count} card IDs" +
             (package.Removed.Count > 0 ? $"; left out {string.Join(", ", package.Removed)}" : string.Empty) + ").");
-        foreach (var old in pruned)
-            _console.Write(ConsoleLevel.Info, "driver", $"Deleted {old.Describe()} from the cache: {package.DisplayVersion} supports all its cards.");
+        foreach (var (old, by) in pruned)
+            _console.Write(ConsoleLevel.Info, "driver", $"Deleted {old.Describe()} from the cache: {by.Describe()} installs for all its cards.");
     }
 
     private void LogDriver(string message) => _console.Write(ConsoleLevel.Info, "driver", message);
