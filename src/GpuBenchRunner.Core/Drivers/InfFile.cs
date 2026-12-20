@@ -11,8 +11,8 @@ public sealed record InfInfo(string Path, string Class, DateOnly? Date, Version?
 
 /// <summary>
 /// Reads a driver <c>.inf</c>: <c>Class</c> and <c>DriverVer</c> from its <c>[Version]</c> section
-/// (<c>DriverVer = 06/25/2026, 32.0.15.8278</c>) and every PCI ID it lists. The version comes from here, never the
-/// file name, which a download may have lost.
+/// (<c>DriverVer = 06/25/2026, 32.0.15.8278</c>) and the PCI IDs its models sections list, the cards it installs for.
+/// The version comes from here, never the file name, which a download may have lost.
 /// </summary>
 public static class InfFile
 {
@@ -26,7 +26,9 @@ public static class InfFile
         var infClass = string.Empty;
         DateOnly? date = null;
         Version? version = null;
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var sectionIds = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var models = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasManufacturer = false;
 
         foreach (var rawLine in text.Split('\n'))
         {
@@ -40,7 +42,8 @@ public static class InfFile
                 continue;
             }
 
-            if (section.Equals("Version", StringComparison.OrdinalIgnoreCase) && line.IndexOf('=') is var eq and > 0)
+            var eq = line.IndexOf('=');
+            if (section.Equals("Version", StringComparison.OrdinalIgnoreCase) && eq > 0)
             {
                 var key = line[..eq].Trim();
                 var value = line[(eq + 1)..].Trim().Trim('"');
@@ -51,10 +54,36 @@ public static class InfFile
                 continue;
             }
 
+            if (section.Equals("Manufacturer", StringComparison.OrdinalIgnoreCase) && eq > 0)
+            {
+                // %ATI% = ATI.Mfg, NTamd64.10.0...16299, NTamd64.6.2 → [ATI.Mfg], [ATI.Mfg.NTamd64.10.0...16299], [ATI.Mfg.NTamd64.6.2]
+                hasManufacturer = true;
+                var parts = line[(eq + 1)..].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length > 0)
+                {
+                    models.Add(parts[0]);
+                    foreach (var decoration in parts.Skip(1))
+                        models.Add($"{parts[0]}.{decoration}");
+                }
+
+                continue;
+            }
+
+            if (!sectionIds.TryGetValue(section, out var set))
+                sectionIds[section] = set = new HashSet<string>(StringComparer.Ordinal);
             foreach (var id in HardwareIds.FindAll(line))
-                ids.Add(id);
+                set.Add(id);
         }
 
+        // The cards a driver installs for are the ones its models sections list. Other sections can name cards too,
+        // such as ones it excludes or no longer supports, and must not count. An .inf without [Manufacturer] falls back
+        // to every section but [ControlFlags] and [Strings].
+        var ids = sectionIds
+            .Where(s => hasManufacturer
+                ? models.Contains(s.Key)
+                : !s.Key.Equals("ControlFlags", StringComparison.OrdinalIgnoreCase) && !s.Key.Equals("Strings", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(s => s.Value)
+            .ToHashSet(StringComparer.Ordinal);
         return new InfInfo(path, infClass, date, version, ids);
     }
 
