@@ -85,7 +85,7 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), Steam and its games (`Steam/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), Steam and its games (`Steam/`), driver packages and installs (`Drivers/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
   `HeavenStep`, `GameStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
@@ -93,9 +93,10 @@ warning breaks the build.
   in its csproj is what makes captures use physical pixels — don't remove it.
   `app.ico` (16x16 pixel art at 16–256 px, nearest-neighbour multiples) is the exe icon (`ApplicationIcon`) and is
   embedded for the form, since the exe's own icon only yields 32 px. Under the Card box a `TabControl` holds the
-  Steps tab (header + `StepRow`s + their options lines; selected at start) and the Tools tab (TeraBox, Afterburner,
-  inventory sheet, Sound rows), both on the same 9-column `GridTable`; `FitTabs` sizes the tabs to the taller tab's
-  content (on load, DPI change and resize) and the console row takes the rest. New tool rows go on the Tools tab.
+  Steps tab (header + `StepRow`s + their options lines; selected at start), the Tools tab (TeraBox, Afterburner,
+  inventory sheet, Sound rows) and the Driver tab (`MainForm.Driver.cs`), all on the same 9-column `GridTable`;
+  `FitTabs` sizes the tabs to the tallest tab's content (on load, DPI change and resize) and the console row takes the
+  rest. New tool rows go on the Tools tab.
 - **GpuBenchRunner.Upload** (`net8.0`) holds `TeraBoxClient` and `IUploader` (unused): the TeraBox desktop client's
   folder backup does the upload and the app only starts the client (`teraBox.clientExePath`). No Playwright/web upload.
   TeraBox is `terabox.exe` (launcher) + `teraboxunite.exe` (app); it counts as running when a process from the client's
@@ -204,6 +205,34 @@ warning breaks the build.
   so `PressGpuZLookupAsync` starts GPU-Z, selects the discrete card (`GpuZStep.FindCard`), sends `BM_CLICK` to its
   "Lookup" button and closes it; fallback `SearchUrl` (`techpowerup.com/gpu-specs/?q=<model>`, checked). TechPowerUp
   blocks automated fetches (bot check, 403), so don't probe it from a session.
+- **Driver install** (v1.4.0; Core `Drivers/`, App `MainForm.Driver.cs`, `driver` config: `dduPath`, `cacheFolder`,
+  `installInSafeMode`): on demand from the Driver tab, never a job step. `DisplayAdapters` reads WMI `Win32_VideoController`
+  (after DDU a card is "Microsoft Basic Display Adapter" with its PCI ID kept; `Card` skips GPU-Z's integrated names),
+  the display class's registry keys for installed vendors (`ProviderName`, cards gone included) and Winlogon's
+  `AutoAdminLogon` (Autologon; the password is never read). `NvidiaDriverLookup`: product list
+  `lookupValueSearch.aspx?TypeID=3` (name → `ParentID` psid + `Value` pfid; GPU-Z's "NVIDIA GeForce …" matched without
+  "NVIDIA", laptops only for laptop names) and `AjaxDriverService.php?func=DriverManualLookup` tried as (osID 57 Win10 x64,
+  WHQL, DCH), (57, WHQL, standard), (57, any, DCH), (57, any, standard), (28 Win8 x64, WHQL), (28, any); Quadro gets
+  the RTX Enterprise driver (no Studio for Quadro). Checked 2026-12-19/20: 309.08 (GeForce 6/7, Win8 only), 342.01
+  (GeForce 8–GTX 200), 391.35 (Fermi, standard), 475.14 (Kepler), 582.78 (Maxwell/Pascal/Volta only; `ListDevices.txt`
+  "MaxwellVoltaPascalOnly"), 621.47 (Turing–Blackwell), 582.99 (Quadro). `PackageUnpacker` reads NVIDIA's installer as
+  a 7-Zip archive behind its self-extractor (SharpCompress 0.50.12, `ArchiveFactory.OpenArchive` at the signature's
+  offset; 0.38 has a known advisory and NU1902 fails the build), or a zip; anything else → unpack by hand, add the folder.
+  `DriverImport` reads the `Class=Display` `.inf` files (`InfFile`: UTF-16/UTF-8/ANSI, `DriverVer`), takes the version
+  from `DriverVer` (`DriverVersions.NvidiaRelease`: last digit of part 3 + part 4, 32.0.15.8278 → 582.78), applies
+  `PackageTrim` (NVIDIA's NvApp/GFExperience/telemetry/ShadowPlay/… folders and setup.cfg's manifest lines for NvApp's
+  licence files; AMD's Raptr/Gaming Evolved) and moves it to `<cache>\nvidia\582.78`; `DriverCache` (`drivers.json`)
+  finds the newest package listing a card's hardware ID, remembers lookups (`Latest`) for Start's warning, and deletes a
+  package only once a newer one of the same vendor lists all its IDs. Install: package before any restart (Safe Mode has
+  no network) → `DriverInstallState` (`driver-install.json` in the data folder) + `ResumeTask` (schtasks ONLOGON, HIGHEST,
+  /IT, `--driver-resume`) → `Ddu` (`-Silent -NoSafeModeMsg -PreventWinUpdate -CleanNvidia/-CleanAmd`, names from DDU's
+  `AppLaunchOptions.vb`; always exits 0; log in `DDU Logs` next to it) → `WindowsBoot.RestartAsync` (shutdown /r /t 10).
+  Safe Mode: `bcdedit /set {current} safeboot minimal` + HKLM RunOnce `*GpuBenchRunner` (scheduled tasks don't run in
+  Safe Mode); every start in Safe Mode clears the mark at once and skips the bench's tools. After the restart
+  `ResumeDriverInstallAsync` (a global mutex keeps a second runner out) runs `DriverInstaller`: NVIDIA `setup.exe -s
+  -noreboot -noeula -clean`, AMD `setup.exe -install`, `__COMPAT_LAYER=WIN8RTM` for a Win8-only package or as a retry,
+  then `pnputil /add-driver <inf> /install`; done when WMI reports the package's `DriverVer` for the card. Live test:
+  `GPUBENCHRUNNER_LIVE_DRIVER` = an installer or folder (unpacks into a temp cache, installs nothing).
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -339,7 +368,7 @@ zip before it is published, so never rebuild between their test and the upload.
 
 ## Never commit
 
-Benchmark executables/installers, screenshots or GPU-Z dumps, `config.local.json`, `form-history.json`, `inventory-cards.json`, `game-presets.json`, `step-sets.json`, `hidden-dimmers.json`, job logs, Steam's `loginusers.vdf`, TeraBox
+Benchmark executables/installers, driver packages, screenshots or GPU-Z dumps, `config.local.json`, `driver-install.json`, `form-history.json`, `inventory-cards.json`, `game-presets.json`, `step-sets.json`, `hidden-dimmers.json`, job logs, Steam's `loginusers.vdf`, TeraBox
 cookies/tokens/Playwright profiles (`.playwright-profile/`). Never copy a real GPU-Z dump into test fixtures; write a
 small hand-made sample in the same format instead. `.gitignore` covers these (including global `*.exe`, `*.png`, `*.dll`); PNG test
 fixtures must go under `tests/**/Fixtures/` to be un-ignored.
