@@ -218,7 +218,10 @@ warning breaks the build.
   "MaxwellVoltaPascalOnly"), 621.47 (Turing–Blackwell), 582.99 (Quadro). `PackageUnpacker` reads NVIDIA's installer as
   a 7-Zip archive behind its self-extractor (SharpCompress 0.50.12, `ArchiveFactory.OpenArchive` at the signature's
   offset; 0.38 has a known advisory and NU1902 fails the build), or a zip; anything else → unpack by hand, add the folder.
-  `DriverImport` reads the `Class=Display` `.inf` files (`InfFile`: UTF-16/UTF-8/ANSI, `DriverVer`), takes the version
+  `DriverImport` reads the `Class=Display` `.inf` files (`InfFile`: UTF-16/UTF-8/ANSI, `DriverVer`; a card counts only on a
+  models line, the sections `[Manufacturer]` names, whose install section installs something: AMD 22.6.1 points 250
+  HD 2000–6000 IDs at `ati2mtag_Legacy`, a null driver with `AddService = ,0x2`; `CardListFormat` makes older caches
+  re-read), takes the version
   from `DriverVer` (`DriverVersions.NvidiaRelease`: last digit of part 3 + part 4, 32.0.15.8278 → 582.78), applies
   `PackageTrim` (NVIDIA's NvApp/GFExperience/telemetry/ShadowPlay/… folders and setup.cfg's manifest lines for NvApp's
   licence files; AMD's Raptr/Gaming Evolved) and moves it to `<cache>\nvidia\582.78`; `DriverCache` (`drivers.json`)
