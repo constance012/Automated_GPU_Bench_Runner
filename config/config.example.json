@@ -119,6 +119,13 @@
     "abortRepeatSeconds": 10,
     "repeatMinutes": 5
   },
+  // The Driver tab: DDU's exe ("Display Driver Uninstaller.exe"), the folder driver packages are kept in (empty =
+  // %LocalAppData%\GpuBenchRunner\drivers) and whether DDU runs in Safe Mode (one more restart). All set on the tab.
+  "driver": {
+    "dduPath": "",
+    "cacheFolder": "",
+    "installInSafeMode": false
+  },
   // The Google inventory sheet: load a card by its Card ID, write each step's result back after a job. Its link or ID
   // is set on the form (saved to config.local.json); empty = cards are typed and nothing is written. The service
   // account's JSON key: empty = %LocalAppData%\GpuBenchRunner\google-service-account.json. Share the sheet with the
