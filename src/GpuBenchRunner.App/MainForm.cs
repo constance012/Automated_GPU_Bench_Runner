@@ -2,6 +2,7 @@ using GpuBenchRunner.App.Hardware;
 using GpuBenchRunner.Core.Afterburner;
 using GpuBenchRunner.Core.Capture;
 using GpuBenchRunner.Core.Config;
+using GpuBenchRunner.Core.Drivers;
 using GpuBenchRunner.Core.GpuZ;
 using GpuBenchRunner.Core.Heaven;
 using GpuBenchRunner.Core.Inventory;
@@ -249,8 +250,8 @@ internal sealed partial class MainForm : Form
     }
 
     /// <summary>
-    /// The Steps tab (the step rows and their options; shown when the form opens) and the Tools tab (TeraBox, MSI
-    /// Afterburner, the inventory sheet and the sounds). Only the Steps tab's height is taken from the window, so the
+    /// The Steps tab (the step rows and their options; shown when the form opens), the Tools tab (TeraBox, MSI
+    /// Afterburner, the inventory sheet and the sounds) and the Driver tab (v1.4.0). Only the Steps tab's height is taken from the window, so the
     /// console keeps its room on a scaled display, and new tool rows don't push it down.
     /// </summary>
     private Control BuildTabs()
@@ -259,9 +260,12 @@ internal sealed partial class MainForm : Form
         _toolsTable = GridTable();
         BuildSteps(_stepsTable);
         BuildTools(_toolsTable);
+        var driverTable = GridTable();
+        BuildDriverTab(driverTable);
 
         _tabs.TabPages.Add(TabPage("Steps", _stepsTable));
         _tabs.TabPages.Add(TabPage("Tools", _toolsTable));
+        _tabs.TabPages.Add(TabPage("Driver", driverTable));
         _tabs.SelectedIndex = 0;
         _soundVolume.BackColor = SystemColors.Window; // a tab page is white; a slider can't be transparent
         return _tabs;
@@ -302,9 +306,9 @@ internal sealed partial class MainForm : Form
         if (_stepsTable is null || _toolsTable is null || !_tabs.IsHandleCreated)
             return;
         var width = Math.Max(1, _tabs.DisplayRectangle.Width - _tabs.TabPages[0].Padding.Horizontal);
-        var content = Math.Max(
-            _stepsTable.GetPreferredSize(new Size(width, 0)).Height,
-            _toolsTable.GetPreferredSize(new Size(width, 0)).Height);
+        var content = new[] { _stepsTable, _toolsTable, _driverTable }
+            .Where(t => t is not null)
+            .Max(t => t!.GetPreferredSize(new Size(width, 0)).Height);
         var chrome = _tabs.Height - _tabs.DisplayRectangle.Height;
         _tabs.Height = content + _tabs.TabPages[0].Padding.Vertical + chrome + 2;
     }
@@ -523,6 +527,7 @@ internal sealed partial class MainForm : Form
         WireSounds();
         WireStepSets();
         WireCooler();
+        WireDriver();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _lookup.Click += async (_, _) => await LookupCardAsync();
         _toolTip.SetToolTip(_lookup, "Open the detected card in TechPowerUp's database (GPU-Z's own Lookup: the board's page, else the GPU's)");
@@ -566,11 +571,22 @@ internal sealed partial class MainForm : Form
         if (!AppInfo.IsElevated)
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
 
+        // Safe Mode (a driver install, or Restart in Safe Mode): only the Driver tab's work, none of the bench's tools.
+        await RefreshDriverCardAsync();
+        if (WindowsBoot.InSafeMode)
+        {
+            await ResumeDriverInstallAsync();
+            return;
+        }
+
         StartTemperatureMonitor();
         _ = EnsureTeraBoxAsync();
         _teraBoxTimer.Start();
         ConnectInventory(log: true);
         CheckSoundDevice();
+
+        // A driver install a restart interrupted carries on before GPU-Z reads the card.
+        await ResumeDriverInstallAsync();
 
         if (File.Exists(_config.GetStep("gpuz")?.ExePath))
             await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
@@ -1154,7 +1170,7 @@ internal sealed partial class MainForm : Form
 
         var problems = JobValidator.Validate(_config, card, CheckedStepIds());
         _problems.Text = problems.Count == 0 ? string.Empty : problems[0] + (problems.Count > 1 ? $" (+{problems.Count - 1} more)" : string.Empty);
-        _start.Enabled = _runner is null && problems.Count == 0;
+        _start.Enabled = _runner is null && !_driverBusy && problems.Count == 0;
         UpdateRerun();
     }
 
@@ -1201,6 +1217,7 @@ internal sealed partial class MainForm : Form
                 _temperatureSource.IntegratedGpuNames = _integratedGpuNames;
 
             UpdateLookup();
+            _ = RefreshDriverCardAsync();
             _afterburnerGpus = AfterburnerGpu.FromGpuZ(cards);
             _ = LabelAfterburnerAsync();
         }
@@ -1740,6 +1757,8 @@ internal sealed partial class MainForm : Form
             _console.Write(ConsoleLevel.Warning, "furmark", $"Running FurMark on {passive.CardId} despite its passive cooler, as confirmed.");
         }
 
+        WarnOutdatedDriver();
+
         // A sound still ringing for the last job (or a test) stops; the chosen speaker may be gone after a card swap.
         _alerts.Acknowledge();
         _soundTestStop?.Cancel();
@@ -1934,6 +1953,7 @@ internal sealed partial class MainForm : Form
         UpdateTeraBoxOpen();
         UpdateAfterburnerOpen();
         UpdateInventoryControls();
+        UpdateDriverControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
         ShowMatchingSet();

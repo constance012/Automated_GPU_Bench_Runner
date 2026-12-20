@@ -125,7 +125,7 @@ public sealed class DriverCache
                 p.HardwareIds.All(id => newer.HardwareIds.Contains(id, StringComparer.Ordinal))))
             .ToList();
 
-    internal static void TryDeleteFolder(string folder)
+    public static void TryDeleteFolder(string folder)
     {
         try
         {
