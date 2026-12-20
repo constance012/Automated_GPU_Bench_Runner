@@ -31,6 +31,7 @@ internal sealed partial class MainForm
     private readonly Button _driverInstall = new() { Text = "Install driver", AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
     private readonly CheckBox _driverSafeMode = new() { Text = "Install in Safe Mode", AutoSize = true, Margin = new Padding(10, 7, 3, 3) };
     private readonly Button _driverAdd = new() { Text = "Add package…", AutoSize = true };
+    private readonly ContextMenuStrip _driverAddMenu = new();
     private readonly Button _driverUninstall = new() { Text = "Uninstall driver and restart", AutoSize = true };
     private readonly Button _driverSafeRestart = new() { Text = "Restart in Safe Mode", AutoSize = true };
     private readonly Label _driverSignIn = new() { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 0, 0) };
@@ -120,14 +121,17 @@ internal sealed partial class MainForm
         };
         _driverCheck.Click += async (_, _) => await CheckNewestDriverAsync(log: true);
         _driverInstall.Click += async (_, _) => await InstallDriverAsync();
-        _driverAdd.Click += async (_, _) => await AddDriverPackageAsync();
+        // Add package… asks what is added: an installer the runner unpacks, or a folder an installer unpacked itself to.
+        _driverAddMenu.Items.Add("Installer or zip…", null, async (_, _) => await AddDriverPackageAsync(folder: false));
+        _driverAddMenu.Items.Add("Unpacked folder…", null, async (_, _) => await AddDriverPackageAsync(folder: true));
+        _driverAdd.Click += (_, _) => _driverAddMenu.Show(_driverAdd, new Point(0, _driverAdd.Height));
         _driverUninstall.Click += async (_, _) => await UninstallDriverAsync();
         _driverSafeRestart.Click += async (_, _) => await RestartSafeModeAsync();
 
         _toolTip.SetToolTip(_driverCheck, "Ask NVIDIA's driver lookup for the newest driver for this card (NVIDIA cards only)");
         _toolTip.SetToolTip(_driverInstall, "Get the newest driver for this card, remove the old one with DDU, restart Windows and install it; the runner carries on after the restart");
         _toolTip.SetToolTip(_driverSafeMode, "Run DDU in Safe Mode: one more restart (into Safe Mode, then back to normal Windows)");
-        _toolTip.SetToolTip(_driverAdd, "Add a driver you downloaded: its installer (.exe or .zip), or any .inf in a folder it unpacked to");
+        _toolTip.SetToolTip(_driverAdd, "Add a driver you downloaded: its installer (.exe or .zip), or the folder it unpacked itself to (AMD's go to C:\\AMD)");
         _toolTip.SetToolTip(_driverUninstall, "Remove the installed NVIDIA or AMD driver with DDU and restart; nothing is installed after");
         _toolTip.SetToolTip(_driverCacheOpen, "Open the driver cache folder");
         UpdateDriverControls();
@@ -502,21 +506,10 @@ internal sealed partial class MainForm
         }
     }
 
-    private async Task AddDriverPackageAsync()
+    private async Task AddDriverPackageAsync(bool folder)
     {
-        using var dialog = new OpenFileDialog
-        {
-            Title = "Add a driver package",
-            Filter = "Driver installers (*.exe;*.zip)|*.exe;*.zip|A driver .inf in an unpacked folder (*.inf)|*.inf",
-            CheckFileExists = true,
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK)
+        if (ChooseDriverSource(folder) is not { } source)
             return;
-
-        // An .inf stands for its unpacked folder: the nearest folder above it holding the installer, else its own.
-        var source = dialog.FileName;
-        if (source.EndsWith(".inf", StringComparison.OrdinalIgnoreCase))
-            source = UnpackedFolderOf(source);
 
         _driverBusy = true;
         UpdateDriverControls();
@@ -541,6 +534,37 @@ internal sealed partial class MainForm
             ShowDriverCache();
             ShowDriverCard();
         }
+    }
+
+    /// <summary>
+    /// An installer or zip, or an unpacked folder (AMD's unpack to C:\AMD, so that is where the folder picker opens).
+    /// A picked .inf stands for its unpacked folder too.
+    /// </summary>
+    private string? ChooseDriverSource(bool folder)
+    {
+        if (folder)
+        {
+            using var picker = new FolderBrowserDialog
+            {
+                Description = "Choose the folder the driver's installer unpacked itself to (the one holding Setup.exe)",
+                UseDescriptionForTitle = true,
+                InitialDirectory = Directory.Exists(@"C:\AMD") ? @"C:\AMD" : string.Empty,
+            };
+            return picker.ShowDialog(this) == DialogResult.OK ? picker.SelectedPath : null;
+        }
+
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Add a driver package",
+            Filter = "Driver installers (*.exe;*.zip)|*.exe;*.zip|A driver .inf in an unpacked folder (*.inf)|*.inf",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return null;
+
+        // An .inf stands for its unpacked folder: the nearest folder above it holding the installer, else its own.
+        var source = dialog.FileName;
+        return source.EndsWith(".inf", StringComparison.OrdinalIgnoreCase) ? UnpackedFolderOf(source) : source;
     }
 
     internal static string UnpackedFolderOf(string inf)
