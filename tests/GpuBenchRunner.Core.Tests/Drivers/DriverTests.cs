@@ -268,6 +268,21 @@ public sealed class DriverTests : IDisposable
     }
 
     [Fact]
+    public async Task A_folder_holding_two_unpacked_packages_is_refused()
+    {
+        var parent = Path.Combine(_dir, "AMD");
+        Directory.CreateDirectory(parent);
+        Directory.Move(FakeNvidiaPackage("32.0.15.6636"), Path.Combine(parent, "older"));
+        Directory.Move(FakeNvidiaPackage(), Path.Combine(parent, "newer"));
+        var cache = DriverCache.Load(Path.Combine(_dir, "cache"));
+
+        var ex = await Assert.ThrowsAsync<DriverPackageException>(() => DriverImport.AddAsync(cache, parent, false, null, null, CancellationToken.None));
+
+        Assert.Contains("several driver versions", ex.Message);
+        Assert.Empty(cache.Packages);
+    }
+
+    [Fact]
     public void AMD_Gaming_Evolved_is_left_out_but_the_settings_app_stays()
     {
         var root = Path.Combine(_dir, "amd");
