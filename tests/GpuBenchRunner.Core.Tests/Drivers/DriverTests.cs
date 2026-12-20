@@ -79,6 +79,82 @@ public sealed class DriverTests : IDisposable
         Assert.Equal([@"PCI\VEN_10DE&DEV_1401", @"PCI\VEN_10DE&DEV_1B06"], inf.HardwareIds.Order());
     }
 
+    // In the shape of an AMD display .inf (not a real one): the models sections list the cards it installs for; other
+    // sections may name older cards it doesn't support.
+    private const string AmdGcnInf = """
+        [Version]
+        Class=Display
+        DriverVer=05/18/2022, 30.0.13025.1000
+        [Manufacturer]
+        %ATI% = ATI.Mfg, NTamd64.10.0...16299, NTamd64.10.0
+        [ControlFlags]
+        ExcludeFromSelect = PCI\VEN_1002&DEV_6898, PCI\VEN_1002&DEV_6738
+        [ATI.Mfg.NTamd64.10.0...16299]
+        "AMD Radeon HD 7900 Series" = ati2mtag_TahitiNA, PCI\VEN_1002&DEV_6798
+        [ATI.Mfg.NTamd64.10.0]
+        "AMD Radeon R9 200 Series" = ati2mtag_TahitiNA, PCI\VEN_1002&DEV_6810&SUBSYS_00000000
+        [ati2mtag_Legacy]
+        HKR,, LegacyDevice, %REG_SZ%, "PCI\VEN_1002&DEV_9440"
+        [Strings]
+        ATI = "Advanced Micro Devices, Inc."
+        """;
+
+    private const string HdGcn7970 = @"PCI\VEN_1002&DEV_6798";
+    private const string R9270 = @"PCI\VEN_1002&DEV_6810";
+    private const string Hd5870 = @"PCI\VEN_1002&DEV_6898";
+    private const string Hd6870 = @"PCI\VEN_1002&DEV_6738";
+    private const string Hd4870 = @"PCI\VEN_1002&DEV_9440";
+
+    [Fact]
+    public void Only_the_models_sections_cards_count_not_excluded_or_legacy_ones()
+    {
+        var inf = InfFile.Parse("c0123.inf", AmdGcnInf);
+
+        Assert.Equal([HdGcn7970, R9270], inf.HardwareIds.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_newer_AMD_package_that_dropped_older_cards_leaves_their_package_alone()
+    {
+        var terascale = Package(@"amd\15.201.1151.1008", DriverVendor.Amd, "15.201.1151.1008", Hd5870, Hd6870, HdGcn7970);
+        var gcn = Package(@"amd\30.0.13025.1000", DriverVendor.Amd, "30.0.13025.1000", [.. InfFile.Parse("c0123.inf", AmdGcnInf).HardwareIds]);
+        var r600 = Package(@"amd\8.970.100.9001", DriverVendor.Amd, "8.970.100.9001", Hd4870);
+
+        Assert.Empty(DriverCache.Superseded([terascale, gcn, r600]));
+    }
+
+    [Fact]
+    public void The_package_being_added_is_kept_even_when_a_cached_newer_one_covers_it()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, @"amd\new"));
+        Directory.CreateDirectory(Path.Combine(_dir, @"amd\old"));
+        var cache = DriverCache.Load(_dir);
+        cache.Add(Package(@"amd\new", DriverVendor.Amd, "30.0.13025.1000", HdGcn7970, R9270));
+
+        var pruned = cache.Add(Package(@"amd\old", DriverVendor.Amd, "15.201.1151.1008", HdGcn7970));
+
+        Assert.Empty(pruned);
+        Assert.Equal(2, cache.Packages.Count);
+    }
+
+    [Fact]
+    public void A_package_cached_before_the_fix_gets_its_card_list_read_again()
+    {
+        var folder = Path.Combine(_dir, @"amd\30.0.13025.1000");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "c0123.inf"), AmdGcnInf);
+        var stale = Package(@"amd\30.0.13025.1000", DriverVendor.Amd, "30.0.13025.1000", HdGcn7970, R9270, Hd5870, Hd6870, Hd4870);
+        File.WriteAllText(Path.Combine(_dir, DriverCache.IndexFileName),
+            System.Text.Json.JsonSerializer.Serialize(new { packages = new[] { stale }, latest = new { } }, Core.Config.ConfigLoader.JsonOptions));
+
+        var cache = DriverCache.Load(_dir);
+
+        var package = Assert.Single(cache.Packages);
+        Assert.Equal([HdGcn7970, R9270], package.HardwareIds);
+        Assert.Equal(DriverPackage.CurrentCardListFormat, package.CardListFormat);
+        Assert.Equal(DriverPackage.CurrentCardListFormat, DriverCache.Load(_dir).Packages.Single().CardListFormat); // saved
+    }
+
     [Fact]
     public void A_UTF16_inf_is_read_too()
     {
@@ -120,7 +196,9 @@ public sealed class DriverTests : IDisposable
 
         var superseded = DriverCache.Superseded([kepler, maxwellPascal, older, amd]);
 
-        Assert.Equal([older], superseded); // 475.14 stays: it is still the newest for the GTX 760
+        var only = Assert.Single(superseded); // 475.14 stays: it is still the newest for the GTX 760
+        Assert.Same(older, only.Old);
+        Assert.Same(maxwellPascal, only.By);
     }
 
     [Fact]
@@ -223,7 +301,8 @@ public sealed class DriverTests : IDisposable
 
         var (_, _, pruned) = await DriverImport.AddAsync(cache, FakeNvidiaPackage(), false, null, null, CancellationToken.None);
 
-        Assert.Equal([old.Id], pruned.Select(p => p.Id));
+        Assert.Equal([old.Id], pruned.Select(p => p.Old.Id));
+        Assert.Equal("582.78", pruned.Single().By.DisplayVersion);
         Assert.Equal(["582.78"], cache.Packages.Select(p => p.DisplayVersion));
         Assert.False(Directory.Exists(cache.PathOf(old)));
     }
