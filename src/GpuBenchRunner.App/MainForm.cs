@@ -1207,10 +1207,18 @@ internal sealed partial class MainForm : Form
             WarnAboutSeveralGpus(cards);
 
             var lanes = _dumpCard.PcieLink is { } link ? $" · PCIe x{link.CurrentWidth} of x{link.SupportedWidth}" : string.Empty;
-            _detected.Text = $"{_dumpCard.Name} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
+            _detected.Text = $"{(_dumpCard.HasNoDriver ? $"{_dumpCard.GpuName} without a driver".TrimStart() : _dumpCard.Name)} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
             _console.Write(ConsoleLevel.Success, "gpuz", $"Detected {_dumpCard.Name}, {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}.");
-            if (fillModel)
+            if (_dumpCard.HasNoDriver)
+            {
+                _console.Write(ConsoleLevel.Warning, "gpuz",
+                    $"The card has no driver, so GPU-Z can't tell its model{(_dumpCard.GpuName.Length > 0 ? $" (its GPU is {_dumpCard.GpuName})" : string.Empty)}. Install one on the Driver tab, or type the Model.");
+            }
+            else if (fillModel)
+            {
                 _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
+            }
+
             CheckPcieLink(_dumpCard);
             _integratedGpuNames = cards.Where(c => c.IsIntegrated).Select(c => c.Name).ToArray();
             if (_temperatureSource is not null)
@@ -1218,7 +1226,7 @@ internal sealed partial class MainForm : Form
 
             UpdateLookup();
             _ = RefreshDriverCardAsync();
-            _afterburnerGpus = AfterburnerGpu.FromGpuZ(cards);
+            _afterburnerGpus = _dumpCard.HasNoDriver ? [] : AfterburnerGpu.FromGpuZ(cards); // no model to label with yet
             _ = LabelAfterburnerAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1517,7 +1525,7 @@ internal sealed partial class MainForm : Form
         {
             _model.Text = card.Model;
         }
-        else if (_dumpCard is not null)
+        else if (_dumpCard is { HasNoDriver: false })
         {
             _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
             _console.Write(ConsoleLevel.Warning, "sheet",

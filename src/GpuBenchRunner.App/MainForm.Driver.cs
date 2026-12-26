@@ -222,11 +222,22 @@ internal sealed partial class MainForm
         UpdateDriverControls();
     }
 
-    /// <summary>GPU-Z's name for the card when it detected it, else Windows' (which says "Basic Display Adapter" without a driver).</summary>
-    private string DriverCardName() =>
-        _dumpCard is { } card && HardwareIds.VendorOf(_adapter?.PnpDeviceId) is not null ? card.Name
-        : _adapter is { OnBasicDriver: false } a ? a.Name
-        : _adapter?.HardwareId ?? "the card";
+    /// <summary>The card's name from GPU-Z or Windows; null without a driver, when both only say "Microsoft Basic Display Adapter".</summary>
+    private string? KnownCardName() =>
+        _adapter is not { OnBasicDriver: false } adapter ? null
+        : _dumpCard is { HasNoDriver: false } card ? card.Name
+        : adapter.Name;
+
+    /// <summary>The card's name, or without a driver its GPU's name and device ID ("NVIDIA GP108, device 1D01").</summary>
+    private string DriverCardName()
+    {
+        if (KnownCardName() is { } name)
+            return name;
+        if (_adapter is not { Vendor: { } vendor, HardwareId: { } id })
+            return "the card";
+        var gpu = _dumpCard is { GpuName.Length: > 0 } card ? card.GpuName : "card";
+        return $"{VendorName(vendor)} {gpu}, device {id[^4..]}";
+    }
 
     /// <summary>Asks NVIDIA for the newest driver for the card and remembers it; null when offline or not an NVIDIA card.</summary>
     private async Task<NvidiaDriver?> CheckNewestDriverAsync(bool log)
@@ -241,18 +252,14 @@ internal sealed partial class MainForm
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_appClosing.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(60));
             _nvidiaLookup ??= new NvidiaDriverLookup(DriverHttp);
+            // By device ID first: a card keeps it without a driver, when it has no name. The name is the second try.
             var name = DriverCardName();
-            var product = await _nvidiaLookup.FindProductAsync(name, timeout.Token);
-            if (product is null)
-            {
-                _console.Write(ConsoleLevel.Warning, "driver", $"NVIDIA's driver lookup doesn't list {name}. Add its driver by hand ({NvidiaDriverPage}).");
-                return null;
-            }
-
-            var driver = await _nvidiaLookup.LatestAsync(product, timeout.Token);
+            var driver = await _nvidiaLookup.LatestForDeviceAsync(id, timeout.Token);
+            if (driver is null && KnownCardName() is { } known && await _nvidiaLookup.FindProductAsync(known, timeout.Token) is { } product)
+                driver = await _nvidiaLookup.LatestAsync(product, timeout.Token);
             if (driver is null)
             {
-                _console.Write(ConsoleLevel.Warning, "driver", $"NVIDIA's driver lookup offers no driver for {product.Name}.");
+                _console.Write(ConsoleLevel.Warning, "driver", $"NVIDIA's driver lookup offers no driver for {name}. Add one by hand ({NvidiaDriverPage}).");
                 return null;
             }
 
@@ -263,7 +270,7 @@ internal sealed partial class MainForm
             {
                 var kind = driver.ForWindows8 ? "for Windows 8 64-bit" : driver.Whql ? "WHQL" : "not WHQL";
                 _console.Write(ConsoleLevel.Info, "driver",
-                    $"Newest driver for {product.Name}: {driver.Name} {driver.Version} ({kind}, {driver.SizeText}){(cache.Find(DriverVendor.Nvidia, driver.Version) is not null ? ", already in the cache" : string.Empty)}.");
+                    $"Newest driver for {name}: {driver.Name} {driver.Version} ({kind}, {driver.SizeText}){(cache.Find(DriverVendor.Nvidia, driver.Version) is not null ? ", already in the cache" : string.Empty)}.");
             }
 
             return driver;
@@ -284,9 +291,9 @@ internal sealed partial class MainForm
     /// <summary>The package to install for the card: NVIDIA's newest (downloaded when not cached), else the newest cached one.</summary>
     private async Task<DriverPackage?> PackageForCardAsync(string hardwareId)
     {
-        var cache = Drivers();
         if (_adapter?.Vendor == DriverVendor.Nvidia && await CheckNewestDriverAsync(log: true) is { } driver)
         {
+            var cache = Drivers(); // after the lookup, which saves what it found in the index
             if (cache.Find(DriverVendor.Nvidia, driver.Version) is { } cached)
                 return cached;
 
