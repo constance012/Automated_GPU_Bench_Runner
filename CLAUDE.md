@@ -209,7 +209,11 @@ warning breaks the build.
   `installInSafeMode`): on demand from the Driver tab, never a job step. `DisplayAdapters` reads WMI `Win32_VideoController`
   (after DDU a card is "Microsoft Basic Display Adapter" with its PCI ID kept; `Card` skips GPU-Z's integrated names),
   the display class's registry keys for installed vendors (`ProviderName`, cards gone included) and Winlogon's
-  `AutoAdminLogon` (Autologon; the password is never read). `NvidiaDriverLookup`: product list
+  `AutoAdminLogon` (Autologon; the password is never read). `NvidiaDriverLookup` asks by device ID first
+  (`LatestForDeviceAsync`: `gfwsl.geforce.com/…GFEClientContent_NG.getDispDrvrByDevid/<json>`, `dIDa` `1D01_10DE`, `osC`/`osB`
+  10.0/19045 with `dch` 1 then 0, then 6.2/9200; 404 = none; checked 2026-12-26), since without a driver Windows and GPU-Z
+  only say "Microsoft Basic Display Adapter" (`GpuZCard.HasNoDriver`: never fills the Model or labels Afterburner; the dump's
+  `gpuname` GP108 is still right). By name is the second try: product list
   `lookupValueSearch.aspx?TypeID=3` (name → `ParentID` psid + `Value` pfid; GPU-Z's "NVIDIA GeForce …" matched without
   "NVIDIA", laptops only for laptop names) and `AjaxDriverService.php?func=DriverManualLookup` tried as (osID 57 Win10 x64,
   WHQL, DCH), (57, WHQL, standard), (57, any, DCH), (57, any, standard), (28 Win8 x64, WHQL), (28, any); Quadro gets
@@ -235,7 +239,8 @@ warning breaks the build.
   `ResumeDriverInstallAsync` (a global mutex keeps a second runner out) runs `DriverInstaller`: NVIDIA `setup.exe -s
   -noreboot -noeula -clean`, AMD `setup.exe -install`, `__COMPAT_LAYER=WIN8RTM` for a Win8-only package or as a retry,
   then `pnputil /add-driver <inf> /install`; done when WMI reports the package's `DriverVer` for the card. Live test:
-  `GPUBENCHRUNNER_LIVE_DRIVER` = an installer or folder (unpacks into a temp cache, installs nothing).
+  `GPUBENCHRUNNER_LIVE_DRIVER` = an installer or folder (unpacks into a temp cache, installs nothing);
+  `GPUBENCHRUNNER_LIVE_NVIDIA=1` asks the device lookup for seven real cards.
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
