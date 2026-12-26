@@ -16,8 +16,9 @@ public sealed record NvidiaDriver(string Version, string Name, DateOnly? Release
 }
 
 /// <summary>
-/// NVIDIA's public driver lookup (checked on 2026-12-19, no sign-in): the product list gives a GPU's series and product
-/// IDs, the lookup the newest driver for them with a direct link on us.download.nvidia.com. The newest WHQL driver
+/// NVIDIA's public driver lookups (no sign-in). By device ID (<see cref="LatestForDeviceAsync"/>, checked on 2026-12-26):
+/// what the runner asks first. By name (checked on 2026-12-19): the product list gives a GPU's series and product IDs,
+/// the lookup the newest driver for them. Both give a direct link on us.download.nvidia.com. The newest WHQL driver
 /// comes first (DCH, then standard: Fermi and older have no DCH driver); when none is WHQL, the newest for Windows 10
 /// 64-bit, then for Windows 8 64-bit (the GeForce 6 and 7 series' 309.08). Quadro cards get NVIDIA's driver for
 /// professional cards, which is what the lookup answers for them.
@@ -39,7 +40,117 @@ public sealed class NvidiaDriverLookup(HttpClient http)
         (Windows8x64, false, false),
     ];
 
+    private const string DeviceLookupUrl =
+        "https://gfwsl.geforce.com/nvidia_web_services/controller.gfeclientcontent.NG.php/com.nvidia.services.GFEClientContent_NG.getDispDrvrByDevid/";
+
+    /// <summary>The lookups by device ID tried in order: (OS, its version, its build, DCH).</summary>
+    internal static readonly (int Os, string Version, string Build, bool Dch)[] DeviceAttempts =
+    [
+        (Windows10x64, "10.0", "19045", true),
+        (Windows10x64, "10.0", "19045", false),
+        (Windows8x64, "6.2", "9200", false),
+    ];
+
     private IReadOnlyList<NvidiaProduct>? _products;
+
+    /// <summary>
+    /// The newest driver for a card by its PCI device ID, which a card keeps without a driver, when Windows and GPU-Z
+    /// only know it as "Microsoft Basic Display Adapter". Same rule as by name: WHQL first, then any for Windows 10,
+    /// then Windows 8. Null when NVIDIA offers none for the ID.
+    /// </summary>
+    public async Task<NvidiaDriver?> LatestForDeviceAsync(string hardwareId, CancellationToken cancellationToken)
+    {
+        if (HardwareIds.VendorOf(hardwareId) != DriverVendor.Nvidia)
+            return null;
+
+        NvidiaDriver? notWhql = null;
+        foreach (var (os, version, build, dch) in DeviceAttempts)
+        {
+            if (os == Windows8x64 && notWhql is not null)
+                break;
+            using var response = await http.SendAsync(Request(new Uri(DeviceUrl(hardwareId, version, build, dch))), cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                continue; // 404: no driver for this ID on this Windows
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (ParseDeviceLookup(json, os) is not { } driver)
+                continue;
+            if (driver.Whql)
+                return await WithSizeAsync(driver, cancellationToken).ConfigureAwait(false);
+            notWhql ??= driver;
+        }
+
+        return notWhql is null ? null : await WithSizeAsync(notWhql, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The device lookup gives no file size; the download server does.</summary>
+    private async Task<NvidiaDriver> WithSizeAsync(NvidiaDriver driver, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = Request(driver.DownloadUrl);
+            request.Method = HttpMethod.Head;
+            using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            return response.IsSuccessStatusCode && response.Content.Headers.ContentLength is > 0 and var size ? driver with { SizeBytes = size } : driver;
+        }
+        catch (HttpRequestException)
+        {
+            return driver; // only the size shown is missing
+        }
+    }
+
+    internal static string DeviceUrl(string hardwareId, string osVersion, string osBuild, bool dch)
+    {
+        var device = HardwareIds.Normalize(hardwareId)![^4..];
+        var query = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["dIDa"] = new[] { $"{device}_{HardwareIds.NvidiaVendorId}" },
+            ["osC"] = osVersion,
+            ["osB"] = osBuild,
+            ["is6"] = "1",
+            ["lg"] = "1033",
+            ["iLp"] = "0",
+            ["prvMd"] = "0",
+            ["gcV"] = "3.27.0.112",
+            ["gIsB"] = "0",
+            ["dch"] = dch ? "1" : "0",
+            ["upCRD"] = "0",
+            ["isCRD"] = "0",
+        });
+        return DeviceLookupUrl + Uri.EscapeDataString(query);
+    }
+
+    /// <summary>The device lookup's answer (<c>DriverAttributes</c>), or null when it offers nothing.</summary>
+    internal static NvidiaDriver? ParseDeviceLookup(string json, int os)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("DriverAttributes", out var info) || info.ValueKind != JsonValueKind.Object)
+                return null;
+
+            var version = Text("Version");
+            if (string.IsNullOrWhiteSpace(version) || DownloadUri(Text("DownloadURLAdmin")) is not { } uri)
+                return null;
+            var released = Text("ReleaseDateTime") is { Length: >= 10 } date &&
+                           DateOnly.TryParseExact(date[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : (DateOnly?)null;
+            return new NvidiaDriver(version, Uri.UnescapeDataString(Text("Name") ?? string.Empty), released, uri, null, Text("IsWHQL") == "1", os);
+
+            string? Text(string name) => info.TryGetProperty(name, out var value)
+                ? value.ValueKind switch { JsonValueKind.String => value.GetString(), JsonValueKind.Number => value.GetRawText(), _ => null }
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The download link over https (older entries still say http://), or null when it is none.</summary>
+    private static Uri? DownloadUri(string? url) =>
+        !Uri.TryCreate(url, UriKind.Absolute, out var uri) ? null
+        : uri.Scheme == Uri.UriSchemeHttp ? new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri
+        : uri;
 
     public async Task<IReadOnlyList<NvidiaProduct>> ProductsAsync(CancellationToken cancellationToken)
     {
@@ -148,11 +259,8 @@ public sealed class NvidiaDriverLookup(HttpClient http)
                 return null;
 
             var version = Text(info, "Version");
-            var url = Text(info, "DownloadURL");
-            if (string.IsNullOrWhiteSpace(version) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            if (string.IsNullOrWhiteSpace(version) || DownloadUri(Text(info, "DownloadURL")) is not { } uri)
                 return null;
-            if (uri.Scheme == Uri.UriSchemeHttp)
-                uri = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri; // older entries still say http://
 
             return new NvidiaDriver(
                 version,
