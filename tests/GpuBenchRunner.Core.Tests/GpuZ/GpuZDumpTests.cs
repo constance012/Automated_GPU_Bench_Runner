@@ -162,4 +162,18 @@ public class GpuZDumpTests
         Assert.Equal(1, GpuZStep.FindCard(items, "RTX 3060"));
         Assert.Equal(-1, GpuZStep.FindCard(items, "RX 580"));
     }
+
+    [Fact]
+    public void Without_a_driver_the_name_is_windows_placeholder_and_the_GPUs_own_name_still_reads()
+    {
+        var named = Assert.Single(LoadFixture("single_card.xml"));
+        var card = Assert.Single(GpuZDump.Parse(
+            "<gpuz_dump><card><cardname>Microsoft Basic Display Adapter</cardname><gpuname>GP108</gpuname><businterface>PCIe x4 3.0 @ x4 3.0</businterface></card></gpuz_dump>"));
+
+        Assert.False(named.HasNoDriver);
+        Assert.Equal("GM107", named.GpuName);
+        Assert.True(card.HasNoDriver);
+        Assert.Equal("GP108", card.GpuName);
+        Assert.Contains("no driver", Assert.Single(CardCheck.Reasons(card, "GT 1030")));
+    }
 }

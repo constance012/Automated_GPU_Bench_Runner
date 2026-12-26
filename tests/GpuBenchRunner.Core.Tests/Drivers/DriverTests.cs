@@ -517,10 +517,88 @@ public sealed class DriverTests : IDisposable
         Assert.All(asked, url => Assert.Contains("psid=2&pfid=28", url));
     }
 
-    private sealed class FakeHandler(Func<string, string> answer) : HttpMessageHandler
+    // The device lookup's answer, cut to what is read (IsWHQL is a number here, and there is no file size).
+    private const string DeviceJson = """
+        {"criteria":{"overallState":"true"},"DriverAttributes":{"ID":280034,"Name":"GeForce Security Update Driver","ReleaseDateTime":"2026-09-30T00:00:00+0000",
+         "Version":"582.78","IsBeta":0,"IsWHQL":1,"DownloadURLAdmin":"http://us.download.nvidia.com/Windows/582.78/582.78-desktop-dch-whql.exe"}}
+        """;
+
+    private const string Gt1030 = @"PCI\VEN_10DE&DEV_1D01&SUBSYS_375C1458&REV_A1\4&1";
+
+    [Fact]
+    public async Task A_card_without_a_driver_gets_its_driver_by_device_id()
+    {
+        var asked = new List<string>();
+        using var http = new HttpClient(new FakeHandler(url =>
+        {
+            asked.Add(Uri.UnescapeDataString(url));
+            return DeviceJson;
+        }));
+
+        var driver = await new NvidiaDriverLookup(http).LatestForDeviceAsync(Gt1030, CancellationToken.None);
+
+        Assert.Equal("582.78", driver?.Version);
+        Assert.Equal("GeForce Security Update Driver", driver?.Name);
+        Assert.Equal(new DateOnly(2026, 9, 30), driver?.Released);
+        Assert.Equal("https", driver?.DownloadUrl.Scheme);
+        Assert.True(driver?.Whql);
+        Assert.Equal(DeviceJson.Length, driver?.SizeBytes); // asked from the download server
+        Assert.Contains("\"dIDa\":[\"1D01_10DE\"]", asked[0]);
+        Assert.Contains("\"dch\":\"1\"", asked[0]);
+        Assert.Equal(2, asked.Count);
+    }
+
+    [Fact]
+    public async Task By_device_id_a_GeForce_7_gets_the_windows_8_driver_after_windows_10_has_none()
+    {
+        using var http = new HttpClient(new FakeHandler(url =>
+            Uri.UnescapeDataString(url).Contains("\"osC\":\"10.0\"", StringComparison.Ordinal) ? null : DeviceJson.Replace("582.78", "309.08")));
+
+        var driver = await new NvidiaDriverLookup(http).LatestForDeviceAsync(@"PCI\VEN_10DE&DEV_0290", CancellationToken.None);
+
+        Assert.Equal("309.08", driver?.Version);
+        Assert.True(driver?.ForWindows8);
+    }
+
+    [Fact]
+    public async Task By_device_id_a_whql_driver_wins_over_one_that_is_not_and_windows_10_over_windows_8()
+    {
+        static string? Answer(string url, bool standardIsWhql)
+        {
+            url = Uri.UnescapeDataString(url);
+            var dch = url.Contains("\"dch\":\"1\"", StringComparison.Ordinal);
+            return dch ? DeviceJson.Replace("\"IsWHQL\":1", "\"IsWHQL\":0").Replace("582.78", "600.00")
+                : url.Contains("\"osC\":\"6.2\"", StringComparison.Ordinal) ? DeviceJson.Replace("582.78", "309.08")
+                : standardIsWhql ? DeviceJson : null;
+        }
+
+        using var whql = new HttpClient(new FakeHandler(url => Answer(url, standardIsWhql: true)));
+        using var none = new HttpClient(new FakeHandler(url => Answer(url, standardIsWhql: false)));
+
+        Assert.Equal("582.78", (await new NvidiaDriverLookup(whql).LatestForDeviceAsync(Gt1030, CancellationToken.None))?.Version);
+        Assert.Equal("600.00", (await new NvidiaDriverLookup(none).LatestForDeviceAsync(Gt1030, CancellationToken.None))?.Version);
+    }
+
+    [Fact]
+    public async Task By_device_id_an_unknown_card_or_an_AMD_one_gets_nothing()
+    {
+        var asked = 0;
+        using var http = new HttpClient(new FakeHandler(_ => { asked++; return null; }));
+        var lookup = new NvidiaDriverLookup(http);
+
+        Assert.Null(await lookup.LatestForDeviceAsync(@"PCI\VEN_10DE&DEV_FFFF", CancellationToken.None));
+        Assert.Equal(3, asked);
+        Assert.Null(await lookup.LatestForDeviceAsync(@"PCI\VEN_1002&DEV_67DF", CancellationToken.None));
+        Assert.Equal(3, asked); // AMD: NVIDIA isn't asked
+    }
+
+    /// <summary>Answers each URL with a body, or 404 for null.</summary>
+    private sealed class FakeHandler(Func<string, string?> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer(request.RequestUri!.ToString())) });
+            Task.FromResult(answer(request.RequestUri!.AbsoluteUri) is { } body
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
     // ---------------------------------------------------------------- DDU, restarts, the installer
