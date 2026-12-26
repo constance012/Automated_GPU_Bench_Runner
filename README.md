@@ -147,7 +147,8 @@ Around the steps (v1.3.1):
 The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on demand:
 
 - **Card** shows the card's installed driver and the newest one known for it; **Check for newer** asks NVIDIA's own
-  driver lookup (NVIDIA cards). Start warns in the console when the installed driver is older.
+  driver lookup (NVIDIA cards) by the card's device ID, so it also works while the card has no driver and Windows calls
+  it "Microsoft Basic Display Adapter". Start warns in the console when the installed driver is older.
 - **Install driver** gets the newest package for the card, removes the installed driver with
   [DDU](https://www.wagnardsoft.com/) (its path on the tab), restarts Windows and installs the package silently. The
   runner carries on by itself after the restart: a scheduled task starts it at sign-in, with administrator rights and no
