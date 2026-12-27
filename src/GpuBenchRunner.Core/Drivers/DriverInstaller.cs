@@ -5,7 +5,8 @@ namespace GpuBenchRunner.Core.Drivers;
 /// installer runs with <c>-s -noreboot -noeula -clean</c> (its extras were left out when the package was added), AMD's
 /// with <c>-install</c>. A package NVIDIA only offers for Windows 8 (309.08) runs in Windows 8 compatibility mode; when
 /// an installer fails, it is tried once more in that mode, then the display driver is installed from its .inf with
-/// pnputil.
+/// pnputil. NVIDIA's installer only gives Windows the .inf that lists the fitted board, so the package's .inf for any
+/// board is added to Windows' driver store as well: the next card the package supports then gets this driver by itself.
 /// </summary>
 public static class DriverInstaller
 {
@@ -16,6 +17,18 @@ public static class DriverInstaller
 
     /// <summary>Installs <paramref name="package"/> for the card and returns the driver version Windows then reports.</summary>
     public static async Task<string> InstallAsync(
+        DriverCache cache,
+        DriverPackage package,
+        string hardwareId,
+        Action<string> log,
+        CancellationToken cancellationToken)
+    {
+        var version = await InstallForCardAsync(cache, package, hardwareId, log, cancellationToken).ConfigureAwait(false);
+        await StageForOtherCardsAsync(cache.PathOf(package), package, log, cancellationToken).ConfigureAwait(false);
+        return version;
+    }
+
+    private static async Task<string> InstallForCardAsync(
         DriverCache cache,
         DriverPackage package,
         string hardwareId,
@@ -52,6 +65,33 @@ public static class DriverInstaller
         }
 
         throw new DriverPackageException($"{package.Describe()} could not be installed: the card still doesn't report it. See the console above.");
+    }
+
+    /// <summary>
+    /// The .inf files to add to the driver store for cards swapped in later: NVIDIA's for any board. Not the board
+    /// makers' own (a copy takes about 2.5 GB, and the one for any board lists their desktop cards too), and none of
+    /// AMD's, whose installed .inf already lists every card of the package.
+    /// </summary>
+    internal static IReadOnlyList<string> InfsForOtherCards(DriverVendor vendor, string folder) =>
+        vendor == DriverVendor.Nvidia ? DriverImport.DisplayInfs(folder).Where(i => i.ForAnyBoard).Select(i => i.Path).ToList() : [];
+
+    /// <summary>Adds them without touching the fitted card's driver; a problem is only logged, since the card itself is done.</summary>
+    private static async Task StageForOtherCardsAsync(string folder, DriverPackage package, Action<string> log, CancellationToken cancellationToken)
+    {
+        foreach (var inf in InfsForOtherCards(package.Vendor, folder))
+        {
+            log($"Adding {Path.GetFileName(inf)} to Windows' driver store, so other cards {package.Describe()} supports get it when swapped in (a minute or two).");
+            try
+            {
+                var result = await SystemCommands.RunAsync(SystemCommands.System32("pnputil.exe"), ["/add-driver", inf], TimeSpan.FromMinutes(10), cancellationToken).ConfigureAwait(false);
+                if (!result.Succeeded)
+                    log($"Windows did not take {Path.GetFileName(inf)}, so another card may need Install driver after a swap. pnputil: {LastLine(result.Output)}");
+            }
+            catch (TimeoutException ex)
+            {
+                log($"Another card may need Install driver after a swap: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>The card's driver version when it is the package's, else null.</summary>

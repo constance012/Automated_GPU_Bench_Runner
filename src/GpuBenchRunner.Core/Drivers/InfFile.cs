@@ -7,6 +7,12 @@ namespace GpuBenchRunner.Core.Drivers;
 public sealed record InfInfo(string Path, string Class, DateOnly? Date, Version? Version, IReadOnlySet<string> HardwareIds)
 {
     public bool IsDisplay => Class.Equals("Display", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when it lists cards by device alone, whoever made the board. NVIDIA's packages hold one such display .inf
+    /// (<c>nv_dispi.inf</c>) and dozens that only list certain makers' boards (<c>&amp;SUBSYS_…</c>).
+    /// </summary>
+    public bool ForAnyBoard { get; init; }
 }
 
 /// <summary>
@@ -33,7 +39,7 @@ public static class InfFile
         var sectionIds = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var models = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasManufacturer = false;
-        var modelLines = new List<(string Section, string Install, string[] Ids)>();
+        var modelLines = new List<(string Section, string Install, string[] Ids, bool AnyBoard)>();
         var sectionKeys = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var namedServices = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // sections with an AddService that names a service
 
@@ -92,7 +98,7 @@ public static class InfFile
                 sectionIds[section] = set = new HashSet<string>(StringComparer.Ordinal);
             set.UnionWith(ids);
             if (ids.Length > 0 && eq > 0)
-                modelLines.Add((section, line[(eq + 1)..].Split(',')[0].Trim(), ids));
+                modelLines.Add((section, line[(eq + 1)..].Split(',')[0].Trim(), ids, !line.Contains("&SUBSYS_", StringComparison.OrdinalIgnoreCase)));
         }
 
         // The cards a driver installs for are the ones its models sections list. Other sections can name cards too, and
@@ -100,11 +106,15 @@ public static class InfFile
         // HD 6000 cards under ati2mtag_Legacy, a null driver (no files, AddService = ,0x2) that only claims cards it no
         // longer supports. Neither counts. An .inf without [Manufacturer] falls back to every section but [ControlFlags]
         // and [Strings].
+        var installing = modelLines.Where(l => models.Contains(l.Section) && Installs(l.Install)).ToList();
         var cards = hasManufacturer
-            ? modelLines.Where(l => models.Contains(l.Section) && Installs(l.Install)).SelectMany(l => l.Ids)
+            ? installing.SelectMany(l => l.Ids)
             : sectionIds.Where(s => !s.Key.Equals("ControlFlags", StringComparison.OrdinalIgnoreCase) && !s.Key.Equals("Strings", StringComparison.OrdinalIgnoreCase))
                 .SelectMany(s => s.Value);
-        return new InfInfo(path, infClass, date, version, cards.ToHashSet(StringComparer.Ordinal));
+        return new InfInfo(path, infClass, date, version, cards.ToHashSet(StringComparer.Ordinal))
+        {
+            ForAnyBoard = installing.Any(l => l.AnyBoard),
+        };
 
         // An install section, or its decorated form ([x.NTamd64]), that copies files, adds registry values, pulls in
         // another section or starts a named service. One the .inf doesn't define is given the benefit of the doubt.
