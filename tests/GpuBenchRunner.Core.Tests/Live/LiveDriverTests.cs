@@ -47,6 +47,7 @@ public class LiveDriverTests(ITestOutputHelper output)
             if (package.Vendor == DriverVendor.Nvidia)
             {
                 Assert.True(Directory.Exists(Path.Combine(root, "Display.Driver")));
+                Assert.Equal("nv_dispi.inf", Path.GetFileName(Assert.Single(DriverInstaller.InfsForOtherCards(package.Vendor, root))), ignoreCase: true);
                 Assert.True(Directory.Exists(Path.Combine(root, "HDAudio")));
                 Assert.True(Directory.Exists(Path.Combine(root, "PhysX")));
                 Assert.False(Directory.Exists(Path.Combine(root, "NvApp")));

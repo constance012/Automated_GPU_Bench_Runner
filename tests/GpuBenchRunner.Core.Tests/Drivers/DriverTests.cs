@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using GpuBenchRunner.Core.Drivers;
+using Microsoft.Win32;
 
 namespace GpuBenchRunner.Core.Tests.Drivers;
 
@@ -77,6 +78,30 @@ public sealed class DriverTests : IDisposable
         Assert.Equal(new Version(32, 0, 15, 8278), inf.Version);
         Assert.Equal(new DateOnly(2026, 6, 25), inf.Date);
         Assert.Equal([@"PCI\VEN_10DE&DEV_1401", @"PCI\VEN_10DE&DEV_1B06"], inf.HardwareIds.Order());
+    }
+
+    // In the shape of one of NVIDIA's board makers' .inf files: every card with its board's SUBSYS.
+    private const string NvidiaBoardMakerInf = """
+        [Version]
+        Class = Display
+        DriverVer = 06/25/2026, 32.0.15.8278
+        [Manufacturer]
+        %NVIDIA_A% = NVIDIA_Devices,NTamd64.10.0
+        [NVIDIA_Devices.NTamd64.10.0]
+        %NVIDIA_DEV.1D01.0001.1043% = Section001, PCI\VEN_10DE&DEV_1D01&SUBSYS_00011043
+        [Section001]
+        CopyFiles = nv_files
+        """;
+
+    [Fact]
+    public void Only_NVIDIAs_inf_for_any_board_is_kept_for_cards_swapped_in_later()
+    {
+        File.WriteAllText(Path.Combine(_dir, "nv_dispi.inf"), NvidiaInf);
+        File.WriteAllText(Path.Combine(_dir, "nvaki.inf"), NvidiaBoardMakerInf);
+
+        Assert.False(InfFile.Parse("nvaki.inf", NvidiaBoardMakerInf).ForAnyBoard);
+        Assert.Equal([Path.Combine(_dir, "nv_dispi.inf")], DriverInstaller.InfsForOtherCards(DriverVendor.Nvidia, _dir));
+        Assert.Empty(DriverInstaller.InfsForOtherCards(DriverVendor.Amd, _dir));
     }
 
     // In the shape of an AMD display .inf (not a real one): the models sections list the cards it installs for; other
@@ -608,6 +633,27 @@ public sealed class DriverTests : IDisposable
         Assert.Equal(
             ["-Silent", "-NoSafeModeMsg", "-PreventWinUpdate", "-CleanNvidia", "-CleanAmd"],
             Ddu.Arguments([DriverVendor.Amd, DriverVendor.Nvidia, DriverVendor.Amd]));
+
+    [Fact]
+    public void Windows_is_kept_from_fetching_drivers_both_ways_and_only_the_first_time_is_a_change()
+    {
+        // A scratch key of this test's own stands in for HKLM.
+        var path = $@"Software\GpuBenchRunner.Tests\{Guid.NewGuid():N}";
+        using var root = Registry.CurrentUser.CreateSubKey(path, writable: true);
+        try
+        {
+            root.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching").SetValue("SearchOrderConfig", 1);
+
+            Assert.True(WindowsDriverUpdates.Block(root));
+            Assert.Equal(0, root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching")!.GetValue("SearchOrderConfig"));
+            Assert.Equal(1, root.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate")!.GetValue("ExcludeWUDriversInQualityUpdate"));
+            Assert.False(WindowsDriverUpdates.Block(root));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(path);
+        }
+    }
 
     [Fact]
     public void Safe_mode_is_set_and_cleared_on_the_current_boot_entry()
