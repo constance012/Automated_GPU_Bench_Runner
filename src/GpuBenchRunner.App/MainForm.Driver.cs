@@ -413,6 +413,9 @@ internal sealed partial class MainForm
 
     private async Task RunDduAsync(IReadOnlyCollection<DriverVendor> vendors)
     {
+        // Before DDU: its cleaning ends with Windows looking for devices again, which would fetch a driver at once.
+        if (WindowsDriverUpdates.Block())
+            _console.Write(ConsoleLevel.Info, "driver", "Windows no longer installs drivers from Windows Update by itself (for any device; the README says how to undo it).");
         _console.Write(ConsoleLevel.Info, "driver",
             $"DDU is removing the {string.Join(" and ", vendors.Select(VendorName))} driver{(vendors.Count > 1 ? "s" : string.Empty)} (a minute or two; the screen may flicker).");
         await Ddu.RunAsync(_config.Driver.DduPath, vendors, _appClosing.Token);
