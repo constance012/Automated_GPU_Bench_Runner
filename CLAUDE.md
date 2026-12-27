@@ -234,6 +234,12 @@ warning breaks the build.
   no network) → `DriverInstallState` (`driver-install.json` in the data folder) + `ResumeTask` (schtasks ONLOGON, HIGHEST,
   /IT, `--driver-resume`) → `Ddu` (`-Silent -NoSafeModeMsg -PreventWinUpdate -CleanNvidia/-CleanAmd`, names from DDU's
   `AppLaunchOptions.vb`; always exits 0; log in `DDU Logs` next to it) → `WindowsBoot.RestartAsync` (shutdown /r /t 10).
+  Before DDU `WindowsDriverUpdates.Block` sets `SearchOrderConfig` 0 and the policy `ExcludeWUDriversInQualityUpdate` 1:
+  DDU's own flag sets only the first, after its cleaning and rescan (`FrmMain_ContentRendered`), and Windows Update's
+  scans ignore it. After an NVIDIA install `pnputil /add-driver` stages the package's `.inf` for any board
+  (`InfInfo.ForAnyBoard`, `nv_dispi.inf`): the installer stages only the .inf listing the fitted board (582.78 has 47
+  display .infs, 46 of them listing boards by SUBSYS only; a staged copy is ~2.5 GB, so never all of them), so a GT 1030
+  swapped for a Titan X got Windows Update's 560.94. AMD's .inf files each list every card, so nothing is staged.
   Safe Mode: `bcdedit /set {current} safeboot minimal` + HKLM RunOnce `*GpuBenchRunner` (scheduled tasks don't run in
   Safe Mode); every start in Safe Mode clears the mark at once and skips the bench's tools. After the restart
   `ResumeDriverInstallAsync` (a global mutex keeps a second runner out) runs `DriverInstaller`: NVIDIA `setup.exe -s
