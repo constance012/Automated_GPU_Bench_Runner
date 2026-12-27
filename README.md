@@ -165,6 +165,16 @@ The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on 
   own, without NVIDIA App, GeForce Experience or AMD Gaming Evolved (the display driver, HD Audio for the TV's sound,
   PhysX and the vendor's control panel stay). A card gets the newest package whose `.inf` files list its hardware ID; an
   older package is deleted only once a newer one supports all its cards.
+- **Swapping cards**: after an NVIDIA install the runner also adds the package's `.inf` for any board (`nv_dispi.inf`)
+  to Windows' driver store, since NVIDIA's installer only leaves the one for the fitted board. The next card that driver
+  supports then gets it by itself; one it doesn't support needs **Install driver**.
+- Before DDU runs, the runner keeps Windows from installing drivers from Windows Update by itself. This covers every
+  device, not just graphics cards, and stays on. To undo it, run in PowerShell as administrator:
+
+  ```powershell
+  Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' SearchOrderConfig 1
+  Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' ExcludeWUDriversInQualityUpdate
+  ```
 - **Uninstall driver and restart** removes the driver with DDU and restarts without installing one;
   **Restart in Safe Mode** restarts into Safe Mode with the runner started there (only the Driver tab works in Safe
   Mode), where the button restarts normally.
