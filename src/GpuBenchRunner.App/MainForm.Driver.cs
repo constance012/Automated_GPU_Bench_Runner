@@ -162,7 +162,7 @@ internal sealed partial class MainForm
 
     private void UpdateDriverControls()
     {
-        var idle = _runner is null && !_driverBusy;
+        var idle = _runner is null && !_driverBusy && !_updateBusy;
         var ddu = File.Exists(_dduPath.Text.Trim());
         var safeMode = WindowsBoot.InSafeMode;
         _dduStatus.Text = string.IsNullOrWhiteSpace(_dduPath.Text) ? "Choose DDU to install or uninstall drivers." : ddu ? string.Empty : "DDU not found at this path.";
@@ -174,6 +174,7 @@ internal sealed partial class MainForm
         _driverSafeRestart.Text = safeMode ? "Restart normally" : "Restart in Safe Mode";
         foreach (var control in new Control[] { _dduPath, _dduBrowse, _driverCacheFolder, _driverCacheBrowse, _driverSafeMode })
             control.Enabled = idle;
+        UpdateUpdateControls(); // never during a driver install
     }
 
     private void ShowDriverCache()

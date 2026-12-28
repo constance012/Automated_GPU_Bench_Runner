@@ -379,7 +379,8 @@ internal sealed partial class MainForm : Form
         table.SetColumnSpan(_sheetStatus, 6);
         rowIndex++;
 
-        AddSoundRow(table, rowIndex);
+        AddSoundRow(table, rowIndex++);
+        AddUpdateRow(table, rowIndex);
     }
 
     /// <summary>
@@ -528,6 +529,7 @@ internal sealed partial class MainForm : Form
         WireStepSets();
         WireCooler();
         WireDriver();
+        WireUpdates();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _lookup.Click += async (_, _) => await LookupCardAsync();
         _toolTip.SetToolTip(_lookup, "Open the detected card in TechPowerUp's database (GPU-Z's own Lookup: the board's page, else the GPU's)");
@@ -568,6 +570,7 @@ internal sealed partial class MainForm : Form
             $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)} in {AppInfo.SinceStart.TotalSeconds:0.0} s.");
         await Task.Yield(); // let the form paint before the rest
         RestoreDimmersAfterCrash();
+        _ = FinishUpdateAsync();
         if (!AppInfo.IsElevated)
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
 
@@ -1170,7 +1173,7 @@ internal sealed partial class MainForm : Form
 
         var problems = JobValidator.Validate(_config, card, CheckedStepIds());
         _problems.Text = problems.Count == 0 ? string.Empty : problems[0] + (problems.Count > 1 ? $" (+{problems.Count - 1} more)" : string.Empty);
-        _start.Enabled = _runner is null && !_driverBusy && problems.Count == 0;
+        _start.Enabled = _runner is null && !_driverBusy && !_updateBusy && problems.Count == 0;
         UpdateRerun();
     }
 
@@ -1715,7 +1718,7 @@ internal sealed partial class MainForm : Form
         var plan = _rerunPlan;
         var sameCard = plan is not null && plan.Card == CurrentCard()
                        && string.Equals(plan.CardId, _loadedCard?.CardId, StringComparison.OrdinalIgnoreCase);
-        _rerun.Enabled = _runner is null && sameCard;
+        _rerun.Enabled = _runner is null && !_updateBusy && sameCard;
         _rerun.Text = plan is null ? "Rerun failed" : $"Rerun failed ({plan.Steps.Count})";
     }
 
@@ -1962,6 +1965,7 @@ internal sealed partial class MainForm : Form
         UpdateAfterburnerOpen();
         UpdateInventoryControls();
         UpdateDriverControls();
+        UpdateUpdateControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
         ShowMatchingSet();
