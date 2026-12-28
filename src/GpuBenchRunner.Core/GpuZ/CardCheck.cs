@@ -23,7 +23,9 @@ public static class CardCheck
             return [];
 
         var reasons = new List<string>();
-        if (!string.IsNullOrWhiteSpace(model) && !SameModel(detected.Name, model))
+        if (detected.HasNoDriver)
+            reasons.Add("The card has no driver (Windows runs it on its basic display driver): install one on the Driver tab first.");
+        else if (!string.IsNullOrWhiteSpace(model) && !SameModel(detected.Name, model))
             reasons.Add($"GPU-Z detected {GpuZDump.SuggestModel(detected.Name)} ({detected.Name}), but the Model is {model.Trim()}.");
         if (detected.PcieLink is { IsNarrowed: true } link)
         {

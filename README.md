@@ -14,8 +14,8 @@ client's folder backup uploads them.
 | # | App | How it runs | Example output |
 |---|-----|-------------|----------------|
 | 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
-| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
-| 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
+| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own timer from the first frame (10 min by default, set on the form), crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
+| 3 | OCCT | VRAM test (100 %, 10 min by default, set on the form) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (windowed) plus the form's resolution (1920x1080 by default, down to 640x360 for legacy cards)/API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | Game benchmark | Optional, off by default: puts Steam in offline mode, writes the chosen graphics preset and resolution into the game's settings, starts Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game, chimes, and waits up to 15 min while you run its benchmark, take an MSI Afterburner screenshot and quit (see [Game benchmark](#game-benchmark)) | `RotTR Benchmark\Galax\Galax_GTX_550_Ti_V2_RotTR_Benchmark_High.png` |
 | 6 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
@@ -34,7 +34,8 @@ client's folder backup uploads them.
 | v1.1.0 | MSI Afterburner overlay: label its GPU and memory graphs with the detected GPUs, release `v1.1.0` | done (`v1.1.0`) |
 | v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room, release `v1.2.0` | done (`v1.2.0`) |
 | v1.3.0 | Steam game benchmark: start Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game with a graphics preset, then file the Afterburner screenshot of its benchmark, release `v1.3.0` | done (`v1.3.0`) |
-| v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | in progress |
+| v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | done (`v1.3.1`) |
+| v1.4.0 | Driver install: the newest driver for the card (NVIDIA downloaded, AMD added by hand) from a local cache, DDU, restart, silent install; the runner updates itself from its GitHub releases | in progress |
 
 ## Layout
 
@@ -114,13 +115,17 @@ Build the release zip (runs the tests first):
 
 The app reads `config/config.example.json` next to the exe and lays `config.local.json` from
 `%LocalAppData%\GpuBenchRunner` over it when it exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
-FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defaults in a newer release's example therefore still apply.
-You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
+FurMark's and OCCT's minutes, FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defaults in a newer release's example therefore still apply.
+You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "windowTimeoutSeconds": 90 } ] }`; steps are
 matched by `id`.
 
-The form has two tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens)
-and **Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows). The tabs are as tall as the
-Steps tab needs and the console gets the rest of the window, also on a scaled display.
+The form has three tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens),
+**Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows) and **Driver** (v1.4.0, below). The
+tabs are as tall as the tallest tab needs and the console gets the rest of the window, also on a scaled display.
+
+**Run for … minutes** under the FurMark and OCCT rows sets how long each runs: 10 minutes by default, at least 1. It is
+saved as the step's `durationSeconds`, and FurMark's file name follows it (`…_FurMark_5_Mins.png`). A short run ticks the
+inventory sheet like a full one.
 
 Around the steps (v1.3.1):
 
@@ -143,11 +148,46 @@ Around the steps (v1.3.1):
   the same card, keeping the passed steps' screenshots, then saves them all.
 - If the runner closes during a job without bringing a screen dimmer back, its next start does.
 
+The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on demand:
+
+- **Card** shows the card's installed driver and the newest one known for it; **Check for newer** asks NVIDIA's own
+  driver lookup (NVIDIA cards) by the card's device ID, so it also works while the card has no driver and Windows calls
+  it "Microsoft Basic Display Adapter". Start warns in the console when the installed driver is older.
+- **Install driver** gets the newest package for the card, removes the installed driver with
+  [DDU](https://www.wagnardsoft.com/) (its path on the tab), restarts Windows and installs the package silently. The
+  runner carries on by itself after the restart: a scheduled task starts it at sign-in, with administrator rights and no
+  UAC prompt. With **Install in Safe Mode** ticked, DDU runs in Safe Mode (one more restart). Sign in after the restart,
+  or let Microsoft's Autologon do it; the tab says whether auto sign-in is on. The runner never handles the password.
+- NVIDIA's driver is downloaded: the newest WHQL driver NVIDIA offers for the card (Game Ready for GeForce, NVIDIA's
+  driver for professional cards for Quadro), else the newest for Windows 10 64-bit, else for Windows 8 64-bit (the
+  GeForce 6 and 7 series' 309.08, installed in Windows 8 compatibility mode).
+- AMD drivers are added by hand: download one package per family that shares a driver (one for the HD 2000/3000/4000
+  series, one for the HD 5000/6000 series…) and add it with **Add package…**: **Installer or zip…** for the download itself, or
+  **Unpacked folder…** for the folder an installer unpacked itself to (AMD's go to `C:\AMD`; when the runner can't
+  unpack an installer, run it once, cancel it and add that folder). NVIDIA packages can be added the same way.
+- The **driver cache** (default `%LocalAppData%\GpuBenchRunner\drivers`) keeps each package unpacked in a folder of its
+  own, without NVIDIA App, GeForce Experience or AMD Gaming Evolved (the display driver, HD Audio for the TV's sound,
+  PhysX and the vendor's control panel stay). A card gets the newest package whose `.inf` files list its hardware ID; an
+  older package is deleted only once a newer one supports all its cards.
+- **Swapping cards**: after an NVIDIA install the runner also adds the package's `.inf` for any board (`nv_dispi.inf`)
+  to Windows' driver store, since NVIDIA's installer only leaves the one for the fitted board. The next card that driver
+  supports then gets it by itself; one it doesn't support needs **Install driver**.
+- Before DDU runs, the runner keeps Windows from installing drivers from Windows Update by itself. This covers every
+  device, not just graphics cards, and stays on. To undo it, run in PowerShell as administrator:
+
+  ```powershell
+  Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' SearchOrderConfig 1
+  Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' ExcludeWUDriversInQualityUpdate
+  ```
+- **Uninstall driver and restart** removes the driver with DDU and restarts without installing one;
+  **Restart in Safe Mode** restarts into Safe Mode with the runner started there (only the Driver tab works in Safe
+  Mode), where the button restarts normally.
+
 Per step: `exePath`, `args`, `vsync` (FurMark), `durationSeconds`, `windowTitle` + `windowMatch` (`Contains` / `Equals` / `Regex`),
 `windowTimeoutSeconds`, `localFolder`, `subfolderTemplate`, `fileNameTemplate`, `caseStyle`.
 Global: `watchdog` (`warnTemperatureC` 85, `maxTemperatureC` 95, `pollSeconds`; with several GPUs, such as an SLI pair or
 a dual-GPU card, it watches every non-integrated GPU and acts on the hottest), `stagingFolder` (empty =
-`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath`, `afterburner` (`enabled`, `exePath`; below) and `inventory` (below). Exe paths and output folders picked in the
+`%LocalAppData%\GpuBenchRunner\staging`), `teraBox.clientExePath`, `afterburner` (`enabled`, `exePath`; below), `driver` (`dduPath`, `cacheFolder`, `installInSafeMode`; all set on the Driver tab) and `inventory` (below). Exe paths and output folders picked in the
 form are saved to `config.local.json` (each step row's **Open** opens the card's saved screenshot in the default image
 viewer, or its folder when it is not saved yet); earlier card values are kept in `form-history.json` and suggested as you type in Brand, Model, Variant and Suffix (any
 value containing the text, ignoring case). Both live
@@ -289,14 +329,14 @@ Columns are found by their header names (`inventory.columns`), in the tab `inven
 ### Filename templates
 
 Tokens: `{brand}` `{model}` `{variant}` `{suffix}` (filled from the job form), and `{game}` and `{preset}` (the Game
-step's short name and preset; blank elsewhere). The filled text is split into
+step's short name and preset; blank elsewhere), and `{minutes}` (the step's timer: FurMark's and OCCT's minutes). The filled text is split into
 words on spaces, `_`, `-` and any character that is not a letter, digit, `.` or `+`; empty words drop out (so a
 blank `{suffix}` leaves no stray `_`), and words are joined with `_`.
 
 | `caseStyle` | Rule | Template → result for Galax / GTX 750 / Slim / OC |
 |-------------|------|----------------------------------------------------|
 | `LowerSnake` | every word lowercased | `gpu_z_{brand}_{model}_{variant}_{suffix}` → `gpu_z_galax_gtx_750_slim_oc` |
-| `AsTyped` | every word kept exactly as typed | `{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins` → `Galax_GTX_750_Slim_OC_FurMark_10_Mins` |
+| `AsTyped` | every word kept exactly as typed | `{brand}_{model}_{variant}_{suffix}_FurMark_{minutes}_Mins` → `Galax_GTX_750_Slim_OC_FurMark_10_Mins` |
 
 `subfolderTemplate` uses the same tokens but keeps spaces and case, so `{model}` → `GTX 750`; it may hold several
 levels (`{game} Benchmark\{brand}`). A file that already
@@ -325,15 +365,39 @@ positions are scaled with the window's DPI; the form opens
 maximized when it would not fit. OCCT cannot shrink below about 900x705 at 100%, so on a 1080p screen its step needs a
 display scale of 150% or less (125% and 150% fit; at 175% the step stops with a message).
 
+## Runner updates
+
+From v1.4.0 the runner updates itself, from the **Runner updates** row on the Tools tab. It checks and downloads nothing
+until you press a button.
+
+1. **Check for updates** asks GitHub for the newest release and shows it next to the current version. The code in
+   brackets is the commit a build was made from, which tells two test builds of one version apart.
+2. **Update** shows what changed and asks. If you agree, it downloads the zip (about 70 MB), checks its SHA-256 against
+   GitHub's, and closes. A small window swaps the files and opens the new version. If the new version doesn't open
+   within a minute, the old one is put back and says so in the console.
+3. **Roll back** returns to the version before this one. Only that one is kept, in the `previous` folder next to the exe.
+   The version you leave is offered again at the next check.
+
+Tick **Include test builds** to be offered builds published for testing before their release. The buttons are greyed out
+during a job, during a driver install and in Safe Mode.
+
 ## Releases
 
 Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3, `v1.0.0` for M4);
 a fix the bench needs before the next milestone gets a patch release (`v0.3.1`). Download
 `GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
-runtime is bundled. To update, extract the new zip over the old folder or into a new one: your settings live in
-`%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
+runtime is bundled. To update, use the runner itself ([Runner updates](#runner-updates)), or extract the new zip over the
+old folder or into a new one: your settings live in `%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they
+stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
 
 ## Never commit
 
-Benchmark executables or installers, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`, job logs, and TeraBox
-cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
+Benchmark executables or installers, driver packages, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`,
+`driver-install.json`, job logs, and TeraBox cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
+
+## License
+
+The code (source, tests, scripts and the example config) is under the [MIT License](LICENSE). Everything else, which
+is the app icon (`app.ico`) and the documentation, is © constance012, all rights reserved. The libraries inside the exe
+keep their own licenses, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The benchmarks, games and drivers
+the runner starts belong to their owners and are never part of this repo.

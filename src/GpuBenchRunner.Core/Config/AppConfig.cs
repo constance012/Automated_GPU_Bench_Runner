@@ -18,6 +18,10 @@ public sealed class AppConfig
 
     public SoundConfig Sounds { get; set; } = new();
 
+    public DriverConfig Driver { get; set; } = new();
+
+    public UpdateConfig Updates { get; set; } = new();
+
     /// <summary>
     /// Where steps save PNGs until every step has finished. Must be outside the synced folder. Empty means
     /// <c>%LocalAppData%\GpuBenchRunner\staging</c>.
@@ -118,6 +122,34 @@ public sealed class AfterburnerConfig
 
     /// <summary>MSIAfterburner.exe; empty = the running Afterburner's, else the default install folder's.</summary>
     public string ExePath { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The Driver tab (v1.4.0, <c>Core.Drivers</c>): DDU's exe, the driver package cache and whether DDU runs in Safe Mode,
+/// all set on the tab.
+/// </summary>
+public sealed class DriverConfig
+{
+    /// <summary>"Display Driver Uninstaller.exe".</summary>
+    public string DduPath { get; set; } = string.Empty;
+
+    /// <summary>Where driver packages are kept; empty = <c>%LocalAppData%\GpuBenchRunner\drivers</c>.</summary>
+    public string CacheFolder { get; set; } = string.Empty;
+
+    /// <summary>Run DDU in Safe Mode: one more restart (into Safe Mode, then back to normal Windows).</summary>
+    public bool InstallInSafeMode { get; set; }
+
+    public static string DefaultCacheFolder => Path.Combine(AppPaths.UserDataDir, "drivers");
+
+    public string ResolveCacheFolder() =>
+        string.IsNullOrWhiteSpace(CacheFolder) ? DefaultCacheFolder : Environment.ExpandEnvironmentVariables(CacheFolder);
+}
+
+/// <summary>The runner's own updates from GitHub (<c>Core.Updates</c>), checked only from the Runner updates row's button.</summary>
+public sealed class UpdateConfig
+{
+    /// <summary>Also offer pre-releases (<c>vX.Y.Z-test</c>); the row's checkbox.</summary>
+    public bool IncludeTestBuilds { get; set; }
 }
 
 /// <summary>

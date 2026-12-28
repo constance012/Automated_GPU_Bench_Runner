@@ -515,6 +515,8 @@ config/config.local.json
 **/config.local.json
 **/form-history.json
 **/inventory-cards.json
+**/driver-install.json
+**/drivers.json
 
 # TeraBox / Playwright session data: cookies, tokens, browser profiles
 .playwright-profile/

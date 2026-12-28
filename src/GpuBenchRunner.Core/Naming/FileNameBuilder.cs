@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace GpuBenchRunner.Core.Naming;
 
 /// <summary>
-/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins</c>
+/// Turns a per-step filename template such as <c>{brand}_{model}_{variant}_{suffix}_FurMark_{minutes}_Mins</c>
 /// into a safe file name such as <c>Galax_GTX_750_Slim_OC_FurMark_10_Mins.png</c>.
 /// </summary>
 /// <remarks>
@@ -12,7 +12,7 @@ namespace GpuBenchRunner.Core.Naming;
 /// <list type="bullet">
 /// <item>Tokens <c>{brand}</c>, <c>{model}</c>, <c>{variant}</c>, <c>{suffix}</c> (case-insensitive) are replaced
 /// with the card's values; <c>{game}</c> and <c>{preset}</c> with the step's own (the Game step's game and graphics
-/// preset), blank for other steps. Any other token is an error.</item>
+/// preset), blank for other steps; <c>{minutes}</c> with the step's timer. Any other token is an error.</item>
 /// <item>The result is split into words. Letters, digits, '.' and '+' belong to a word; every other character
 /// (space, '_', '-', '/', parentheses, ...) separates words.</item>
 /// <item>Empty words are dropped, so a blank token leaves no stray '_'. Leading/trailing dots are trimmed.</item>
@@ -23,10 +23,13 @@ public static partial class FileNameBuilder
 {
     public const string Extension = ".png";
 
-    public static IReadOnlyList<string> KnownTokens { get; } = ["brand", "model", "variant", "suffix", "game", "preset"];
+    public static IReadOnlyList<string> KnownTokens { get; } = ["brand", "model", "variant", "suffix", "game", "preset", "minutes"];
 
-    /// <summary>The tokens a step fills itself rather than the card (the Game step's options).</summary>
+    /// <summary>The tokens a step fills itself rather than the card, from its options (the Game step's).</summary>
     public static IReadOnlyList<string> StepTokens { get; } = ["game", "preset"];
+
+    /// <summary>The step's timer in minutes, e.g. FurMark's 10.</summary>
+    public const string MinutesToken = "minutes";
 
     [GeneratedRegex(@"\{([^{}]*)\}")]
     private static partial Regex TokenRegex();

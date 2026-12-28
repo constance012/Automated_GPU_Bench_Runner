@@ -1,3 +1,4 @@
+using System.Globalization;
 using GpuBenchRunner.Core.Naming;
 
 namespace GpuBenchRunner.Core.Config;
@@ -78,11 +79,14 @@ public sealed class StepConfig
     /// <summary>
     /// <c>Subfolder\FileName.png</c> (or just the file name without a subfolder template). A subfolder template may
     /// hold several levels (<c>{game} Benchmark\{brand}</c>), each built on its own; <c>{game}</c> and
-    /// <c>{preset}</c> come from <see cref="Options"/>.
+    /// <c>{preset}</c> come from <see cref="Options"/>, <c>{minutes}</c> from <see cref="DurationSeconds"/> (blank when 0).
     /// </summary>
     public string BuildRelativeOutputPath(CardInfo card)
     {
         var values = FileNameBuilder.StepTokens.ToDictionary(t => t, t => GetOption(t, string.Empty), StringComparer.OrdinalIgnoreCase);
+        values[FileNameBuilder.MinutesToken] = DurationSeconds > 0
+            ? TimeSpan.FromSeconds(DurationSeconds).TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture)
+            : string.Empty;
         var fileName = FileNameBuilder.BuildFileName(FileNameTemplate, card, CaseStyle, values);
         if (string.IsNullOrWhiteSpace(SubfolderTemplate))
             return fileName;

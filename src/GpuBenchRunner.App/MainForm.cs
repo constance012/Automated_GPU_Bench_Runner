@@ -2,6 +2,7 @@ using GpuBenchRunner.App.Hardware;
 using GpuBenchRunner.Core.Afterburner;
 using GpuBenchRunner.Core.Capture;
 using GpuBenchRunner.Core.Config;
+using GpuBenchRunner.Core.Drivers;
 using GpuBenchRunner.Core.GpuZ;
 using GpuBenchRunner.Core.Heaven;
 using GpuBenchRunner.Core.Inventory;
@@ -249,8 +250,8 @@ internal sealed partial class MainForm : Form
     }
 
     /// <summary>
-    /// The Steps tab (the step rows and their options; shown when the form opens) and the Tools tab (TeraBox, MSI
-    /// Afterburner, the inventory sheet and the sounds). Only the Steps tab's height is taken from the window, so the
+    /// The Steps tab (the step rows and their options; shown when the form opens), the Tools tab (TeraBox, MSI
+    /// Afterburner, the inventory sheet and the sounds) and the Driver tab (v1.4.0). Only the Steps tab's height is taken from the window, so the
     /// console keeps its room on a scaled display, and new tool rows don't push it down.
     /// </summary>
     private Control BuildTabs()
@@ -259,9 +260,12 @@ internal sealed partial class MainForm : Form
         _toolsTable = GridTable();
         BuildSteps(_stepsTable);
         BuildTools(_toolsTable);
+        var driverTable = GridTable();
+        BuildDriverTab(driverTable);
 
         _tabs.TabPages.Add(TabPage("Steps", _stepsTable));
         _tabs.TabPages.Add(TabPage("Tools", _toolsTable));
+        _tabs.TabPages.Add(TabPage("Driver", driverTable));
         _tabs.SelectedIndex = 0;
         _soundVolume.BackColor = SystemColors.Window; // a tab page is white; a slider can't be transparent
         return _tabs;
@@ -302,9 +306,9 @@ internal sealed partial class MainForm : Form
         if (_stepsTable is null || _toolsTable is null || !_tabs.IsHandleCreated)
             return;
         var width = Math.Max(1, _tabs.DisplayRectangle.Width - _tabs.TabPages[0].Padding.Horizontal);
-        var content = Math.Max(
-            _stepsTable.GetPreferredSize(new Size(width, 0)).Height,
-            _toolsTable.GetPreferredSize(new Size(width, 0)).Height);
+        var content = new[] { _stepsTable, _toolsTable, _driverTable }
+            .Where(t => t is not null)
+            .Max(t => t!.GetPreferredSize(new Size(width, 0)).Height);
         var chrome = _tabs.Height - _tabs.DisplayRectangle.Height;
         _tabs.Height = content + _tabs.TabPages[0].Padding.Vertical + chrome + 2;
     }
@@ -335,6 +339,8 @@ internal sealed partial class MainForm : Form
 
             if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
+            else if (step.Id.Equals("occt", StringComparison.OrdinalIgnoreCase))
+                AddOptionsRow(table, rowIndex++, row.Options = BuildOcctOptions(step));
             else if (step.Id.Equals("heaven", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildHeavenOptions(step));
             else if (step.Id.Equals("game", StringComparison.OrdinalIgnoreCase))
@@ -375,7 +381,8 @@ internal sealed partial class MainForm : Form
         table.SetColumnSpan(_sheetStatus, 6);
         rowIndex++;
 
-        AddSoundRow(table, rowIndex);
+        AddSoundRow(table, rowIndex++);
+        AddUpdateRow(table, rowIndex);
     }
 
     /// <summary>
@@ -468,6 +475,8 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(6, 6, 0, 0),
         };
         var panel = OptionsPanel();
+        AddRunTimer(panel, furmark);
+        _furMarkVsync.Margin = new Padding(12, 5, 3, 0);
         panel.Controls.AddRange([_furMarkVsync, note]);
 
         _furMarkVsync.CheckedChanged += (_, _) =>
@@ -477,6 +486,72 @@ internal sealed partial class MainForm : Form
             SaveLocal($"FurMark VSync {(on ? "on" : "off")}.", () => ConfigLoader.SetLocalStepValue(_userDir, furmark.Id, "vsync", on));
         };
         return panel;
+    }
+
+    private Control BuildOcctOptions(StepConfig occt)
+    {
+        var panel = OptionsPanel();
+        AddRunTimer(panel, occt);
+        return panel;
+    }
+
+    /// <summary>
+    /// "Run for [10] minutes": the step's own timer. A change is used at once and saved when the box has rested for a
+    /// moment, so holding an arrow doesn't write the file (and a console line) for every minute passed.
+    /// </summary>
+    private void AddRunTimer(FlowLayoutPanel panel, StepConfig step)
+    {
+        var minutes = RunTimer.Minutes(step);
+        RunTimer.SetMinutes(step, minutes); // what the box shows is what runs, also for a hand-written 90 seconds
+        var saved = minutes;
+        var box = new NumericUpDown
+        {
+            Minimum = RunTimer.MinMinutes,
+            Maximum = RunTimer.MaxMinutes,
+            Value = minutes,
+            Width = 56,
+            TextAlign = HorizontalAlignment.Right,
+            Margin = new Padding(3, 3, 3, 0),
+            AccessibleName = $"{step.DisplayName} minutes",
+        };
+        var rest = new System.Windows.Forms.Timer { Interval = 800 };
+        box.Disposed += (_, _) => rest.Dispose();
+
+        void Save()
+        {
+            rest.Stop();
+            var value = (int)box.Value;
+            if (value == saved)
+                return;
+            saved = value;
+            SaveLocal($"{step.DisplayName} runs for {value} minute{(value == 1 ? string.Empty : "s")}.",
+                () => ConfigLoader.SetLocalStepValue(_userDir, step.Id, "durationSeconds", step.DurationSeconds));
+        }
+
+        box.ValueChanged += (_, _) =>
+        {
+            RunTimer.SetMinutes(step, (int)box.Value);
+            RefreshTargets(); // the file name may hold the minutes
+            rest.Stop();
+            rest.Start();
+        };
+        box.MouseWheel += (_, e) =>
+        {
+            // One minute a notch; Windows' scroll setting would make it three.
+            ((HandledMouseEventArgs)e).Handled = true;
+            box.Value = Math.Clamp(box.Value + Math.Sign(e.Delta), box.Minimum, box.Maximum);
+        };
+        rest.Tick += (_, _) => Save();
+        box.Leave += (_, _) => Save();
+        FormClosing += (_, _) => Save();
+        _toolTip.SetToolTip(box, $"How long {step.DisplayName} runs, in minutes ({RunTimer.DefaultMinutes} by default, at least {RunTimer.MinMinutes})");
+
+        panel.Controls.AddRange(
+        [
+            new Label { Text = "Run for", AutoSize = true, Margin = new Padding(3, 6, 0, 0) },
+            box,
+            new Label { Text = "minutes", AutoSize = true, Margin = new Padding(0, 6, 3, 0) },
+        ]);
     }
 
     // ---------------------------------------------------------------- events
@@ -523,6 +598,8 @@ internal sealed partial class MainForm : Form
         WireSounds();
         WireStepSets();
         WireCooler();
+        WireDriver();
+        WireUpdates();
         _detect.Click += async (_, _) => await DetectCardAsync(fillModel: true);
         _lookup.Click += async (_, _) => await LookupCardAsync();
         _toolTip.SetToolTip(_lookup, "Open the detected card in TechPowerUp's database (GPU-Z's own Lookup: the board's page, else the GPU's)");
@@ -563,14 +640,26 @@ internal sealed partial class MainForm : Form
             $"GpuBenchRunner {AppInfo.Version} started{(AppInfo.IsElevated ? " as administrator" : string.Empty)} in {AppInfo.SinceStart.TotalSeconds:0.0} s.");
         await Task.Yield(); // let the form paint before the rest
         RestoreDimmersAfterCrash();
+        _ = FinishUpdateAsync();
         if (!AppInfo.IsElevated)
             _console.Write(ConsoleLevel.Warning, "app", "Not running as administrator: GPU-Z needs admin rights and will fail.");
+
+        // Safe Mode (a driver install, or Restart in Safe Mode): only the Driver tab's work, none of the bench's tools.
+        await RefreshDriverCardAsync();
+        if (WindowsBoot.InSafeMode)
+        {
+            await ResumeDriverInstallAsync();
+            return;
+        }
 
         StartTemperatureMonitor();
         _ = EnsureTeraBoxAsync();
         _teraBoxTimer.Start();
         ConnectInventory(log: true);
         CheckSoundDevice();
+
+        // A driver install a restart interrupted carries on before GPU-Z reads the card.
+        await ResumeDriverInstallAsync();
 
         if (File.Exists(_config.GetStep("gpuz")?.ExePath))
             await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
@@ -1154,7 +1243,7 @@ internal sealed partial class MainForm : Form
 
         var problems = JobValidator.Validate(_config, card, CheckedStepIds());
         _problems.Text = problems.Count == 0 ? string.Empty : problems[0] + (problems.Count > 1 ? $" (+{problems.Count - 1} more)" : string.Empty);
-        _start.Enabled = _runner is null && problems.Count == 0;
+        _start.Enabled = _runner is null && !_driverBusy && !_updateBusy && problems.Count == 0;
         UpdateRerun();
     }
 
@@ -1191,17 +1280,26 @@ internal sealed partial class MainForm : Form
             WarnAboutSeveralGpus(cards);
 
             var lanes = _dumpCard.PcieLink is { } link ? $" · PCIe x{link.CurrentWidth} of x{link.SupportedWidth}" : string.Empty;
-            _detected.Text = $"{_dumpCard.Name} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
+            _detected.Text = $"{(_dumpCard.HasNoDriver ? $"{_dumpCard.GpuName} without a driver".TrimStart() : _dumpCard.Name)} · {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}{lanes}";
             _console.Write(ConsoleLevel.Success, "gpuz", $"Detected {_dumpCard.Name}, {_dumpCard.MemorySizeText} {_dumpCard.MemoryType}.");
-            if (fillModel)
+            if (_dumpCard.HasNoDriver)
+            {
+                _console.Write(ConsoleLevel.Warning, "gpuz",
+                    $"The card has no driver, so GPU-Z can't tell its model{(_dumpCard.GpuName.Length > 0 ? $" (its GPU is {_dumpCard.GpuName})" : string.Empty)}. Install one on the Driver tab, or type the Model.");
+            }
+            else if (fillModel)
+            {
                 _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
+            }
+
             CheckPcieLink(_dumpCard);
             _integratedGpuNames = cards.Where(c => c.IsIntegrated).Select(c => c.Name).ToArray();
             if (_temperatureSource is not null)
                 _temperatureSource.IntegratedGpuNames = _integratedGpuNames;
 
             UpdateLookup();
-            _afterburnerGpus = AfterburnerGpu.FromGpuZ(cards);
+            _ = RefreshDriverCardAsync();
+            _afterburnerGpus = _dumpCard.HasNoDriver ? [] : AfterburnerGpu.FromGpuZ(cards); // no model to label with yet
             _ = LabelAfterburnerAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1500,7 +1598,7 @@ internal sealed partial class MainForm : Form
         {
             _model.Text = card.Model;
         }
-        else if (_dumpCard is not null)
+        else if (_dumpCard is { HasNoDriver: false })
         {
             _model.Text = GpuZDump.SuggestModel(_dumpCard.Name);
             _console.Write(ConsoleLevel.Warning, "sheet",
@@ -1690,7 +1788,7 @@ internal sealed partial class MainForm : Form
         var plan = _rerunPlan;
         var sameCard = plan is not null && plan.Card == CurrentCard()
                        && string.Equals(plan.CardId, _loadedCard?.CardId, StringComparison.OrdinalIgnoreCase);
-        _rerun.Enabled = _runner is null && sameCard;
+        _rerun.Enabled = _runner is null && !_updateBusy && sameCard;
         _rerun.Text = plan is null ? "Rerun failed" : $"Rerun failed ({plan.Steps.Count})";
     }
 
@@ -1739,6 +1837,8 @@ internal sealed partial class MainForm : Form
 
             _console.Write(ConsoleLevel.Warning, "furmark", $"Running FurMark on {passive.CardId} despite its passive cooler, as confirmed.");
         }
+
+        WarnOutdatedDriver();
 
         // A sound still ringing for the last job (or a test) stops; the chosen speaker may be gone after a card swap.
         _alerts.Acknowledge();
@@ -1934,6 +2034,8 @@ internal sealed partial class MainForm : Form
         UpdateTeraBoxOpen();
         UpdateAfterburnerOpen();
         UpdateInventoryControls();
+        UpdateDriverControls();
+        UpdateUpdateControls();
         foreach (var row in _rows)
             row.UpdateEnabled(running);
         ShowMatchingSet();

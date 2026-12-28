@@ -321,8 +321,7 @@ public sealed class OcctStep : IBenchmarkStep
         using var frame = Capture(context);
     }
 
-    private static TimeSpan Duration(StepContext context) =>
-        TimeSpan.FromSeconds(context.Config.DurationSeconds > 0 ? context.Config.DurationSeconds : 600);
+    private static TimeSpan Duration(StepContext context) => Config.RunTimer.Of(context.Config);
 
     private static void Click(StepContext context, Spot spot)
     {

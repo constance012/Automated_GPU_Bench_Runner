@@ -72,8 +72,15 @@ public sealed record GpuZCard(
     string MemoryType,
     int MemorySizeMb,
     string Location,
-    string BusInterface = "")
+    string BusInterface = "",
+    string GpuName = "")
 {
+    /// <summary>
+    /// Without a driver GPU-Z takes the card's name from Windows, "Microsoft Basic Display Adapter": it says nothing about
+    /// the card, so it must not fill the Model or label anything. The GPU's own name (GP108) is still right.
+    /// </summary>
+    public bool HasNoDriver => Name.Contains("Basic Display", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The PCIe link widths, or null when GPU-Z reports no PCIe bus interface.</summary>
     public PcieLink? PcieLink => PcieLink.Parse(BusInterface);
 
@@ -117,7 +124,8 @@ public static class GpuZDump
             MemoryType: Text(card, "memtype"),
             MemorySizeMb: int.TryParse(Text(card, "memsize"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) ? mb : 0,
             Location: Text(card, "location"),
-            BusInterface: Text(card, "businterface"))).ToList();
+            BusInterface: Text(card, "businterface"),
+            GpuName: Text(card, "gpuname"))).ToList();
     }
 
     public static IReadOnlyList<GpuZCard> Load(string path) => Parse(File.ReadAllText(path));

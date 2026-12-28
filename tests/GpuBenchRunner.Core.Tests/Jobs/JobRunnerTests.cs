@@ -283,6 +283,26 @@ public sealed class JobRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_kept_PNG_keeps_its_name_when_the_steps_minutes_change_before_the_rerun()
+    {
+        var config = Config("a");
+        config.DurationSeconds = 600;
+        config.FileNameTemplate = "{brand}_{minutes}_Mins";
+        var a = new FakeStep("a");
+        var first = new JobRunner([new PlannedStep(a, config), new PlannedStep(new FakeStep("b") { ThrowIn = "WaitDone" }, Config("b"))],
+            Card, Staging, new SyncProgress(_events), new FakeProbe());
+        await first.RunAsync();
+
+        config.DurationSeconds = 300;
+        var rerun = new JobRunner([new PlannedStep(new FakeStep("b"), Config("b"))], Card, Staging,
+            new SyncProgress(_events), new FakeProbe(), carried: first.Passed);
+        var result = await rerun.RunAsync();
+
+        Assert.Equal(JobOutcome.Passed, result.Outcome);
+        Assert.Contains(result.SavedFiles, f => Path.GetFileName(f) == "Galax_10_Mins.png");
+    }
+
+    [Fact]
     public async Task A_cancelled_or_aborted_job_is_not_offered_a_rerun()
     {
         Assert.False(JobRunner.CanRerun(new JobResult(JobOutcome.Cancelled, "", [])));
