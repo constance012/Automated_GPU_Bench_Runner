@@ -126,6 +126,10 @@
     "cacheFolder": "",
     "installInSafeMode": false
   },
+  // The Runner updates row: whether Check for updates also offers builds published for testing. Set on the row.
+  "updates": {
+    "includeTestBuilds": false
+  },
   // The Google inventory sheet: load a card by its Card ID, write each step's result back after a job. Its link or ID
   // is set on the form (saved to config.local.json); empty = cards are typed and nothing is written. The service
   // account's JSON key: empty = %LocalAppData%\GpuBenchRunner\google-service-account.json. Share the sheet with the

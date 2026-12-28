@@ -20,6 +20,8 @@ public sealed class AppConfig
 
     public DriverConfig Driver { get; set; } = new();
 
+    public UpdateConfig Updates { get; set; } = new();
+
     /// <summary>
     /// Where steps save PNGs until every step has finished. Must be outside the synced folder. Empty means
     /// <c>%LocalAppData%\GpuBenchRunner\staging</c>.
@@ -141,6 +143,13 @@ public sealed class DriverConfig
 
     public string ResolveCacheFolder() =>
         string.IsNullOrWhiteSpace(CacheFolder) ? DefaultCacheFolder : Environment.ExpandEnvironmentVariables(CacheFolder);
+}
+
+/// <summary>The runner's own updates from GitHub (<c>Core.Updates</c>), checked only from the Runner updates row's button.</summary>
+public sealed class UpdateConfig
+{
+    /// <summary>Also offer pre-releases (<c>vX.Y.Z-test</c>); the row's checkbox.</summary>
+    public bool IncludeTestBuilds { get; set; }
 }
 
 /// <summary>
