@@ -43,9 +43,10 @@ public sealed record PlannedStep(IBenchmarkStep Step, StepConfig Config);
 
 /// <summary>
 /// A step that passed in a failed job, carried into its rerun: its PNG stays in staging and is moved with the rerun's,
-/// and its result counts as the rerun's.
+/// and its result counts as the rerun's. <paramref name="Context"/> is the one it ran with, so its file keeps the name it
+/// was saved under when the step's settings change before the rerun.
 /// </summary>
-public sealed record CarriedStep(PlannedStep Planned, StepResult Result);
+public sealed record CarriedStep(PlannedStep Planned, StepResult Result, StepContext Context);
 
 /// <summary>
 /// Runs the checked steps one after another. Each step captures into a staging folder; only when all of them
@@ -149,8 +150,7 @@ public sealed class JobRunner
                 $"Rerun for {Describe(_card)}: {_steps.Count} step(s); kept from the last job: {string.Join(", ", _carried.Select(c => c.Planned.Config.DisplayName))}.");
             foreach (var carried in _carried)
             {
-                var context = new StepContext(_card, carried.Planned.Config, _stagingRoot, _events, _probe, _diagnosticsFolder);
-                contexts.Add((carried.Planned.Step, context));
+                contexts.Add((carried.Planned.Step, carried.Context));
                 _results[carried.Planned.Config.Id] = carried.Result;
             }
         }
@@ -203,8 +203,11 @@ public sealed class JobRunner
         Passed = failure is null
             ? []
             : planOrder
-                .Where(p => _results[p.Config.Id] == StepResult.Passed && contexts.Any(c => c.Context.Config == p.Config && File.Exists(c.Context.OutputPath)))
-                .Select(p => new CarriedStep(p, StepResult.Passed))
+                .Where(p => _results[p.Config.Id] == StepResult.Passed)
+                .SelectMany(p => contexts
+                    .Where(c => c.Context.Config == p.Config && File.Exists(c.Context.OutputPath))
+                    .Take(1)
+                    .Select(c => new CarriedStep(p, StepResult.Passed, c.Context)))
                 .ToList();
         return result with { Steps = planOrder.ToDictionary(s => s.Config.Id, s => _results[s.Config.Id], StringComparer.OrdinalIgnoreCase) };
     }
