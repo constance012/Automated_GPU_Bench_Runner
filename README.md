@@ -373,3 +373,10 @@ runtime is bundled. To update, extract the new zip over the old folder or into a
 
 Benchmark executables or installers, driver packages, screenshots or GPU-Z dumps, `config.local.json`, `game-presets.json`, `step-sets.json`,
 `driver-install.json`, job logs, and TeraBox cookies/tokens. `.gitignore` enforces this; check `git status` before committing.
+
+## License
+
+The code (source, tests, scripts and the example config) is under the [MIT License](LICENSE). Everything else, which
+is the app icon (`app.ico`) and the documentation, is © constance012, all rights reserved. The libraries inside the exe
+keep their own licenses, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The benchmarks, games and drivers
+the runner starts belong to their owners and are never part of this repo.
