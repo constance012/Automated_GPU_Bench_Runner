@@ -24,13 +24,14 @@
       // screen's usable area. --vsync is added from the "vsync" setting (form checkbox).
       "args": "--demo furmark-gl --width 1920 --height 1080",
       "vsync": false,
+      // The form's minutes box, in seconds; {minutes} in the file name follows it.
       "durationSeconds": 600,
       "windowTitle": "^Geeks3D FurMark 2(\\.\\d+)+ - ",
       "windowMatch": "Regex",
       "windowTimeoutSeconds": 60,
       "localFolder": "D:\\GpuBench\\FurMark",
       "subfolderTemplate": "{model}",
-      "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins",
+      "fileNameTemplate": "{brand}_{model}_{variant}_{suffix}_FurMark_{minutes}_Mins",
       "caseStyle": "AsTyped"
     },
     {
@@ -39,7 +40,7 @@
       "enabled": true,
       "exePath": "C:\\GpuBench\\Tools\\OCCT\\OCCT.exe",
       "args": "",
-      // Written into OCCT.config.json before launch: VRAM test, this duration, this share of VRAM.
+      // Written into OCCT.config.json before launch: VRAM test, this duration (the form's minutes box, in seconds), this share of VRAM.
       "durationSeconds": 600,
       "options": { "memoryPercent": "100" },
       "windowTitle": "OCCT - Stability Testing",
