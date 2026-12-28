@@ -85,7 +85,7 @@ warning breaks the build.
 - **GpuBenchRunner.Core** (`net8.0-windows`) holds everything that can be tested without a GPU: naming, config,
   window capture, the job runner (`Jobs/`), GPU-Z dump reading (`GpuZ/`), the temperature watchdog
   (`Monitoring/`), Heaven's arguments and results detection (`Heaven/`), OCCT's config writer and window layout
-  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), Steam and its games (`Steam/`), driver packages and installs (`Drivers/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
+  (`Occt/`), the inventory sheet (`Inventory/`), MSI Afterburner's OSD labels (`Afterburner/`), the alert sounds (`Sounds/`), Steam and its games (`Steam/`), driver packages and installs (`Drivers/`), the runner's own updates (`Updates/`), and the steps (`Steps/`: `GpuZStep`, `FurMarkStep`, `OcctStep`,
   `HeavenStep`, `GameStep`). `InputSender` (Capture/)
   sends real clicks, keys and scrolls (SendInput) to a window brought to the front.
 - **GpuBenchRunner.App** (WinForms, exe `GpuBenchRunner.exe`) owns the form, console and the job's lifetime, and the
@@ -94,7 +94,7 @@ warning breaks the build.
   `app.ico` (16x16 pixel art at 16–256 px, nearest-neighbour multiples) is the exe icon (`ApplicationIcon`) and is
   embedded for the form, since the exe's own icon only yields 32 px. Under the Card box a `TabControl` holds the
   Steps tab (header + `StepRow`s + their options lines; selected at start), the Tools tab (TeraBox, Afterburner,
-  inventory sheet, Sound rows) and the Driver tab (`MainForm.Driver.cs`), all on the same 9-column `GridTable`;
+  inventory sheet, Sound, Runner updates rows) and the Driver tab (`MainForm.Driver.cs`), all on the same 9-column `GridTable`;
   `FitTabs` sizes the tabs to the tallest tab's content (on load, DPI change and resize) and the console row takes the
   rest. New tool rows go on the Tools tab.
 - **GpuBenchRunner.Upload** (`net8.0`) holds `TeraBoxClient` and `IUploader` (unused): the TeraBox desktop client's
@@ -247,6 +247,21 @@ warning breaks the build.
   then `pnputil /add-driver <inf> /install`; done when WMI reports the package's `DriverVer` for the card. Live test:
   `GPUBENCHRUNNER_LIVE_DRIVER` = an installer or folder (unpacks into a temp cache, installs nothing);
   `GPUBENCHRUNNER_LIVE_NVIDIA=1` asks the device lookup for seven real cards.
+- **Runner updates** (v1.4.0; Core `Updates/`, App `MainForm.Updates.cs`, `updates.includeTestBuilds`): only from the Tools
+  tab's Runner updates row, never by itself. `BuildVersion` is the exe's informational version (`1.4.0+<commit>`, stamped
+  by the SDK). `GitHubReleases` (no sign-in, `GpuBenchRunner` user agent) reads `releases/latest`, or `releases` with test
+  builds (tags `vX.Y.Z` and `vX.Y.Z-test`; drafts, other tags and releases without the zip are skipped), and
+  `commits/<tag>` with `Accept: application/vnd.github.sha`; offered = a higher version, or the same version from another
+  commit. The download is checked against the asset's `digest`, unpacked to `<runner>\update\new`, and its exe must carry the
+  release's version. The running exe never swaps itself: a single-file exe loads assemblies from its own path when first
+  used, so after a rename it crashes (0xE0434352, checked 2026-12-28). Instead `UpdatePlan.Start` copies the exe to
+  `update\helper` and starts it with `--apply-update <plan.json>` (`UpdateWindow`), and the runner closes; `UpdateHelper` waits
+  for its exit, swaps the files (`FolderSwap`, exe last, undone on failure), keeps the replaced ones in `previous` (one
+  build only; none after a roll back), starts the runner and waits 60 s for a window titled "GpuBenchRunner v…", else
+  puts the old files back. It leaves `update\result.json`, which the started runner shows (`FinishUpdateAsync`) before
+  deleting `update`. A build with `GpuBenchRunner.dll` beside it (from source) never updates. Live test:
+  `GPUBENCHRUNNER_LIVE_UPDATE` = a scratch copy built with an older `-p:Version`, plus `GPUBENCHRUNNER_DATA_DIR`; with
+  `__COMPAT_LAYER=RunAsInvoker` it needs no elevation (and a non-elevated session can then click the form).
 - **tests/GpuBenchRunner.Core.Tests** (xUnit).
 
 ### Step lifecycle
@@ -376,9 +391,24 @@ One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `
 fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
-(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/config.example.json`; the
+(`GpuBenchRunner-vX.Y.Z-win-x64.zip`) with a self-contained single-file exe plus `config/config.example.json`, `LICENSE` and
+`THIRD-PARTY-NOTICES.txt` (add every new package to it); the
 user's settings are in `%LocalAppData%`, never in the zip. `publish.ps1` runs the tests and builds the zip; the user tests that exact
 zip before it is published, so never rebuild between their test and the upload.
+
+From v1.4.0, once the repo is public, a build to test is a pre-release instead of a draft, so the bench's runner can update
+to it. One per version, with the single tag `vX.Y.Z-test`. Commit and push first: the zip must be built from the commit the
+tag points at, or the runner offers it forever.
+
+```bash
+git tag -f v1.5.0-test && git push -f origin refs/tags/v1.5.0-test       # each new build moves the tag
+gh release create v1.5.0-test <zip> --verify-tag --prerelease --title "v1.5.0-test" --notes-file <notes.md>   # first build
+gh release upload v1.5.0-test <zip> --clobber                            # later builds (then gh release edit --notes-file)
+# release: tag as usual, then turn the pre-release into it, keeping the tested zip
+git tag -a v1.5.0 -m "v1.5.0" <commit> && git push origin v1.5.0
+gh release edit v1.5.0-test --tag v1.5.0 --verify-tag --title "v1.5.0" --prerelease=false --latest
+git push origin :refs/tags/v1.5.0-test && git tag -d v1.5.0-test
+```
 
 ## Never commit
 
