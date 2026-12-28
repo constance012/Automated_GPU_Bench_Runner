@@ -14,8 +14,8 @@ client's folder backup uploads them.
 | # | App | How it runs | Example output |
 |---|-----|-------------|----------------|
 | 1 | GPU-Z | `-dump file.xml` to pre-fill model/VRAM and check the PCIe lanes (warn + suffix `x8` when an x16 card runs narrower), then launch, wait for `TechPowerUp GPU-Z`, capture the Graphics Card tab of the discrete card | `GPU-Z\Galax\gpu_z_galax_gtx_750_slim_oc.png` |
-| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own 10-min timer from the first frame, crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
-| 3 | OCCT | VRAM test (100 %, 10 min) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
+| 2 | FurMark 2 | `furmark.exe --demo furmark-gl --width 1920 --height 1080 --vsync 0` (VSync from a form checkbox), our own timer from the first frame (10 min by default, set on the form), crop of its "Demo monitor" side panel (elapsed time, FPS, GPU temperature, usage, VRAM), kill | `FurMark\GTX 750\Galax_GTX_750_Slim_OC_FurMark_10_Mins.png` |
+| 3 | OCCT | VRAM test (100 %, 10 min by default, set on the form) written into `OCCT.config.json`, then clicks and pixel checks on OCCT's window (START, support pop-up, Monitoring panel); crop of the GPU section and status panel | `OCCT\GTX 750\Galax_GTX_750_Slim_OC_OCCT_Vram_Test.png` |
 | 4 | Unigine Heaven | `Heaven.exe` with the launcher's args (windowed) plus the form's resolution (1920x1080 by default, down to 640x360 for legacy cards)/API/quality/tessellation, F9, wait for the results dialog, crop of dialog + overlay | `Heaven\GTX 750\Galax_GTX_750_Slim_OC_Stock_Performance.png` |
 | 5 | Game benchmark | Optional, off by default: puts Steam in offline mode, writes the chosen graphics preset and resolution into the game's settings, starts Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game, chimes, and waits up to 15 min while you run its benchmark, take an MSI Afterburner screenshot and quit (see [Game benchmark](#game-benchmark)) | `RotTR Benchmark\Galax\Galax_GTX_550_Ti_V2_RotTR_Benchmark_High.png` |
 | 6 | TeraBox | The desktop client's folder backup uploads the master folder; the app starts the client (as the signed-in user, not admin) on launch and after each passed job when it is not running, and shows its state on the form; its Open button starts it or brings its window to the front | — |
@@ -115,13 +115,17 @@ Build the release zip (runs the tests first):
 
 The app reads `config/config.example.json` next to the exe and lays `config.local.json` from
 `%LocalAppData%\GpuBenchRunner` over it when it exists. The local file only holds what this PC changes: the form writes each step's exe path and output folder,
-FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defaults in a newer release's example therefore still apply.
-You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "durationSeconds": 900 } ] }`; steps are
+FurMark's and OCCT's minutes, FurMark's VSync, the TeraBox path and the MSI Afterburner row into it. New defaults in a newer release's example therefore still apply.
+You can also add keys by hand, e.g. `{ "steps": [ { "id": "furmark", "windowTimeoutSeconds": 90 } ] }`; steps are
 matched by `id`.
 
 The form has three tabs under the card: **Steps** (each step's row and its options; the tab shown when the form opens),
 **Tools** (the TeraBox client, MSI Afterburner, the inventory sheet and Sound rows) and **Driver** (v1.4.0, below). The
 tabs are as tall as the tallest tab needs and the console gets the rest of the window, also on a scaled display.
+
+**Run for … minutes** under the FurMark and OCCT rows sets how long each runs: 10 minutes by default, at least 1. It is
+saved as the step's `durationSeconds`, and FurMark's file name follows it (`…_FurMark_5_Mins.png`). A short run ticks the
+inventory sheet like a full one.
 
 Around the steps (v1.3.1):
 
@@ -325,14 +329,14 @@ Columns are found by their header names (`inventory.columns`), in the tab `inven
 ### Filename templates
 
 Tokens: `{brand}` `{model}` `{variant}` `{suffix}` (filled from the job form), and `{game}` and `{preset}` (the Game
-step's short name and preset; blank elsewhere). The filled text is split into
+step's short name and preset; blank elsewhere), and `{minutes}` (the step's timer: FurMark's and OCCT's minutes). The filled text is split into
 words on spaces, `_`, `-` and any character that is not a letter, digit, `.` or `+`; empty words drop out (so a
 blank `{suffix}` leaves no stray `_`), and words are joined with `_`.
 
 | `caseStyle` | Rule | Template → result for Galax / GTX 750 / Slim / OC |
 |-------------|------|----------------------------------------------------|
 | `LowerSnake` | every word lowercased | `gpu_z_{brand}_{model}_{variant}_{suffix}` → `gpu_z_galax_gtx_750_slim_oc` |
-| `AsTyped` | every word kept exactly as typed | `{brand}_{model}_{variant}_{suffix}_FurMark_10_Mins` → `Galax_GTX_750_Slim_OC_FurMark_10_Mins` |
+| `AsTyped` | every word kept exactly as typed | `{brand}_{model}_{variant}_{suffix}_FurMark_{minutes}_Mins` → `Galax_GTX_750_Slim_OC_FurMark_10_Mins` |
 
 `subfolderTemplate` uses the same tokens but keeps spaces and case, so `{model}` → `GTX 750`; it may hold several
 levels (`{game} Benchmark\{brand}`). A file that already
