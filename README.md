@@ -35,7 +35,7 @@ client's folder backup uploads them.
 | v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room, release `v1.2.0` | done (`v1.2.0`) |
 | v1.3.0 | Steam game benchmark: start Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game with a graphics preset, then file the Afterburner screenshot of its benchmark, release `v1.3.0` | done (`v1.3.0`) |
 | v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | done (`v1.3.1`) |
-| v1.4.0 | Driver install: the newest driver for the card (NVIDIA downloaded, AMD added by hand) from a local cache, DDU, restart, silent install | in progress |
+| v1.4.0 | Driver install: the newest driver for the card (NVIDIA downloaded, AMD added by hand) from a local cache, DDU, restart, silent install; the runner updates itself from its GitHub releases | in progress |
 
 ## Layout
 
@@ -361,13 +361,30 @@ positions are scaled with the window's DPI; the form opens
 maximized when it would not fit. OCCT cannot shrink below about 900x705 at 100%, so on a 1080p screen its step needs a
 display scale of 150% or less (125% and 150% fit; at 175% the step stops with a message).
 
+## Runner updates
+
+From v1.4.0 the runner updates itself, from the **Runner updates** row on the Tools tab. It checks and downloads nothing
+until you press a button.
+
+1. **Check for updates** asks GitHub for the newest release and shows it next to the current version. The code in
+   brackets is the commit a build was made from, which tells two test builds of one version apart.
+2. **Update** shows what changed and asks. If you agree, it downloads the zip (about 70 MB), checks its SHA-256 against
+   GitHub's, and closes. A small window swaps the files and opens the new version. If the new version doesn't open
+   within a minute, the old one is put back and says so in the console.
+3. **Roll back** returns to the version before this one. Only that one is kept, in the `previous` folder next to the exe.
+   The version you leave is offered again at the next check.
+
+Tick **Include test builds** to be offered builds published for testing before their release. The buttons are greyed out
+during a job, during a driver install and in Safe Mode.
+
 ## Releases
 
 Each milestone is published as a GitHub release (`v0.1.0` for M1, `v0.2.0` for M2, `v0.3.0` for M3, `v1.0.0` for M4);
 a fix the bench needs before the next milestone gets a patch release (`v0.3.1`). Download
 `GpuBenchRunner-vX.Y.Z-win-x64.zip`, unzip it (e.g. to `C:\GpuBench\Runner`) and run `GpuBenchRunner.exe`; the .NET
-runtime is bundled. To update, extract the new zip over the old folder or into a new one: your settings live in
-`%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
+runtime is bundled. To update, use the runner itself ([Runner updates](#runner-updates)), or extract the new zip over the
+old folder or into a new one: your settings live in `%LocalAppData%\GpuBenchRunner`, not in the runner folder, so they
+stay either way. The exe is unsigned, so the first run shows SmartScreen (More info, then Run anyway).
 
 ## Never commit
 
