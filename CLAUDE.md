@@ -17,11 +17,10 @@ Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog
 `develop` is the default branch. Changes land only through pull requests (0 approvals required — single
 maintainer); never commit to `develop` directly, branch off it for every change.
 
-GitHub rulesets and branch protection are unavailable for this private repo on the free plan, so protection is
-local: `.githooks/pre-push` refuses any push, force push or deletion targeting `develop`. It needs
+The repo is public since 2026-12-28 and the GitHub ruleset "Protect develop" guards `develop`: a pull request (0 approvals)
+for every change, no force pushes, no deletion, no bypass. Locally `.githooks/pre-push` also refuses any push, force push or deletion targeting `develop`. It needs
 `git config core.hooksPath .githooks` once per clone. Do not bypass it (`--no-verify`, `ALLOW_PROTECTED_PUSH=1`)
-unless the user explicitly asks. If the account moves to GitHub Pro, replace it with a ruleset: restrict
-creations, restrict deletions, require a pull request (0 approvals), block force pushes.
+unless the user explicitly asks.
 
 | What | Format | Example |
 |------|--------|---------|
@@ -191,7 +190,8 @@ warning breaks the build.
   2.3× larger exe). `JobLog` (Jobs/) keeps `logs\<yyyy-MM-dd HH-mm-ss> <card>\log.txt` for the last 10 jobs (fed by
   `ConsoleView.LineWritten` while a job runs); `StepContext.SaveDiagnostic` writes `<step>-<name>.png` there when a check
   gives up (`JobRunner`'s `diagnosticsFolder`). `JobRunner` takes `carried` steps (`CarriedStep`: a failed job's
-  passed steps, `Passed` after a run) for Rerun failed: staging isn't cleared and their PNGs move with the rerun's;
+  passed steps, `Passed` after a run, with the `StepContext` they ran with, so their PNGs keep their names when a setting in
+  the file name changes) for Rerun failed: staging isn't cleared and their PNGs move with the rerun's;
   `CanRerun` only for `JobOutcome.Failed`. `StepSets` (Config/) has six ready-made sets plus `step-sets.json`; ticks
   persist as each step's `enabled`. `CardCheck` (GpuZ/) gives the reasons asked at Start (model words compared without
   vendor words or memory sizes; narrower PCIe link). `InventoryService.CoolerChoicesAsync`/`WriteCoolerAsync` read the
@@ -334,7 +334,9 @@ flicker every 2 s during Heaven. Checked on this PC: Dimmer doesn't re-show them
   (`IO/FileLockers`, Restart Manager).
 - FurMark 2: `furmark.exe --demo furmark-gl --width 1920 --height 1080` plus `--vsync 0|1` from the step's `vsync`
   (form checkbox, off by default) — no `--max-time`, no benchmark preset; our own
-  10-min timer from the first rendered frame, then capture and kill. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
+  timer from the first rendered frame, then capture and kill. FurMark's and OCCT's minutes are boxes on their options lines
+  (`RunTimer`: whole minutes, 1–999, 10 by default, saved as `durationSeconds`; `AddRunTimer` in `MainForm.cs`), and the
+  `{minutes}` token puts them in FurMark's file name. Window title regex `^Geeks3D FurMark 2(\.\d+)+ - `.
   The PNG is only the "Demo monitor" side panel (`FurMarkPanel`): its orange (204,102,0) title bar, searched below the
   client top (the Windows title bar may be orange too), gives the left/right edges and the top (bar excluded); its text
   is plain grey (204,204,204) or white, and the last grey row before a gap of 80 px × scale is the bottom (+8 px; the
@@ -401,9 +403,12 @@ to it. One per version, with the single tag `vX.Y.Z-test`. Commit and push first
 tag points at, or the runner offers it forever.
 
 ```bash
-git tag -f v1.5.0-test && git push -f origin refs/tags/v1.5.0-test       # each new build moves the tag
-gh release create v1.5.0-test <zip> --verify-tag --prerelease --title "v1.5.0-test" --notes-file <notes.md>   # first build
-gh release upload v1.5.0-test <zip> --clobber                            # later builds (then gh release edit --notes-file)
+# first build
+git tag v1.5.0-test && git push origin refs/tags/v1.5.0-test
+gh release create v1.5.0-test <zip> --verify-tag --prerelease --title "v1.5.0-test" --notes-file <notes.md>
+# later builds: the zip first, then the tag, so a runner that checks in between is never offered the old zip as new
+gh release upload v1.5.0-test <zip> --clobber && gh release edit v1.5.0-test --notes-file <notes.md>
+git tag -f v1.5.0-test && git push -f origin refs/tags/v1.5.0-test
 # release: tag as usual, then turn the pre-release into it, keeping the tested zip
 git tag -a v1.5.0 -m "v1.5.0" <commit> && git push origin v1.5.0
 gh release edit v1.5.0-test --tag v1.5.0 --verify-tag --title "v1.5.0" --prerelease=false --latest
