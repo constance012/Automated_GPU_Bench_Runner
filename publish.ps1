@@ -7,6 +7,7 @@
     Output: artifacts\GpuBenchRunner-v<Version>-win-x64.zip containing
         GpuBenchRunner.exe            (.NET runtime bundled; runs as administrator)
         config\config.example.json
+        LICENSE, THIRD-PARTY-NOTICES.txt
     The bench PC's settings (config.local.json, form-history.json) live in %LocalAppData%\GpuBenchRunner and are
     never in the zip, so the runner folder can be replaced or deleted without losing them.
 
@@ -53,13 +54,14 @@ Invoke-Checked "Publishing v$Version" {
         -o $publishDir
 }
 
-# Stage exactly what ships: the exe and the example config. Anything else in the publish folder (a dev machine's
-# config.local.json, history) stays out of the zip.
+# Stage exactly what ships: the exe, the example config and the license files. Anything else in the publish folder (a
+# dev machine's config.local.json, history) stays out of the zip.
 $stage = Join-Path $artifacts "stage\v$Version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'config') | Out-Null
 Copy-Item (Join-Path $publishDir 'GpuBenchRunner.exe') $stage
 Copy-Item (Join-Path $repo 'config\config.example.json') (Join-Path $stage 'config')
+Copy-Item (Join-Path $repo 'LICENSE'), (Join-Path $repo 'THIRD-PARTY-NOTICES.txt') $stage
 
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipPath
