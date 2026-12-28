@@ -114,8 +114,7 @@ public sealed partial class FurMarkStep : IBenchmarkStep
         return Task.CompletedTask;
     }
 
-    private static TimeSpan Duration(StepContext context) =>
-        TimeSpan.FromSeconds(context.Config.DurationSeconds > 0 ? context.Config.DurationSeconds : 600);
+    private static TimeSpan Duration(StepContext context) => Config.RunTimer.Of(context.Config);
 
     private static string FormatDuration(TimeSpan duration) =>
         duration.TotalMinutes >= 1 && duration.Seconds == 0 ? $"{duration.TotalMinutes:0}-minute" : $"{duration.TotalSeconds:0}-second";

@@ -339,6 +339,8 @@ internal sealed partial class MainForm : Form
 
             if (step.Id.Equals("furmark", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildFurMarkOptions(step));
+            else if (step.Id.Equals("occt", StringComparison.OrdinalIgnoreCase))
+                AddOptionsRow(table, rowIndex++, row.Options = BuildOcctOptions(step));
             else if (step.Id.Equals("heaven", StringComparison.OrdinalIgnoreCase))
                 AddOptionsRow(table, rowIndex++, row.Options = BuildHeavenOptions(step));
             else if (step.Id.Equals("game", StringComparison.OrdinalIgnoreCase))
@@ -473,6 +475,8 @@ internal sealed partial class MainForm : Form
             Margin = new Padding(6, 6, 0, 0),
         };
         var panel = OptionsPanel();
+        AddRunTimer(panel, furmark);
+        _furMarkVsync.Margin = new Padding(12, 5, 3, 0);
         panel.Controls.AddRange([_furMarkVsync, note]);
 
         _furMarkVsync.CheckedChanged += (_, _) =>
@@ -482,6 +486,72 @@ internal sealed partial class MainForm : Form
             SaveLocal($"FurMark VSync {(on ? "on" : "off")}.", () => ConfigLoader.SetLocalStepValue(_userDir, furmark.Id, "vsync", on));
         };
         return panel;
+    }
+
+    private Control BuildOcctOptions(StepConfig occt)
+    {
+        var panel = OptionsPanel();
+        AddRunTimer(panel, occt);
+        return panel;
+    }
+
+    /// <summary>
+    /// "Run for [10] minutes": the step's own timer. A change is used at once and saved when the box has rested for a
+    /// moment, so holding an arrow doesn't write the file (and a console line) for every minute passed.
+    /// </summary>
+    private void AddRunTimer(FlowLayoutPanel panel, StepConfig step)
+    {
+        var minutes = RunTimer.Minutes(step);
+        RunTimer.SetMinutes(step, minutes); // what the box shows is what runs, also for a hand-written 90 seconds
+        var saved = minutes;
+        var box = new NumericUpDown
+        {
+            Minimum = RunTimer.MinMinutes,
+            Maximum = RunTimer.MaxMinutes,
+            Value = minutes,
+            Width = 56,
+            TextAlign = HorizontalAlignment.Right,
+            Margin = new Padding(3, 3, 3, 0),
+            AccessibleName = $"{step.DisplayName} minutes",
+        };
+        var rest = new System.Windows.Forms.Timer { Interval = 800 };
+        box.Disposed += (_, _) => rest.Dispose();
+
+        void Save()
+        {
+            rest.Stop();
+            var value = (int)box.Value;
+            if (value == saved)
+                return;
+            saved = value;
+            SaveLocal($"{step.DisplayName} runs for {value} minute{(value == 1 ? string.Empty : "s")}.",
+                () => ConfigLoader.SetLocalStepValue(_userDir, step.Id, "durationSeconds", step.DurationSeconds));
+        }
+
+        box.ValueChanged += (_, _) =>
+        {
+            RunTimer.SetMinutes(step, (int)box.Value);
+            RefreshTargets(); // the file name may hold the minutes
+            rest.Stop();
+            rest.Start();
+        };
+        box.MouseWheel += (_, e) =>
+        {
+            // One minute a notch; Windows' scroll setting would make it three.
+            ((HandledMouseEventArgs)e).Handled = true;
+            box.Value = Math.Clamp(box.Value + Math.Sign(e.Delta), box.Minimum, box.Maximum);
+        };
+        rest.Tick += (_, _) => Save();
+        box.Leave += (_, _) => Save();
+        FormClosing += (_, _) => Save();
+        _toolTip.SetToolTip(box, $"How long {step.DisplayName} runs, in minutes ({RunTimer.DefaultMinutes} by default, at least {RunTimer.MinMinutes})");
+
+        panel.Controls.AddRange(
+        [
+            new Label { Text = "Run for", AutoSize = true, Margin = new Padding(3, 6, 0, 0) },
+            box,
+            new Label { Text = "minutes", AutoSize = true, Margin = new Padding(0, 6, 3, 0) },
+        ]);
     }
 
     // ---------------------------------------------------------------- events
