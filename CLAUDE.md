@@ -10,7 +10,7 @@ template into a brand or model subfolder; the TeraBox desktop client's folder ba
 decisions and the milestone plan live in the spec doc linked from README.md
 (https://claude.ai/artifact/QDyfBCRrwBRFeF9fwSXv2D); check it before implementing a step.
 
-Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (done, `v1.3.0`) → v1.3.1 quality of life (done, `v1.3.1`) → v1.4.0 driver install (in progress).
+Milestones: M0 scaffold (done) → M1 GPU-Z + FurMark 2 + step runner + watchdog + Cancel + staging (done, `v0.1.0`) → M2 OCCT + Heaven (done, `v0.2.0`) → M3 start the TeraBox client (done, `v0.3.0`; fix `v0.3.1`) → M4 inventory spreadsheet (done, `v1.0.0`; fix `v1.0.1`) → v1.1.0 MSI Afterburner OSD labels (done, `v1.1.0`) → v1.2.0 sound alerts (done, `v1.2.0`) → v1.3.0 Steam game benchmark step (done, `v1.3.0`) → v1.3.1 quality of life (done, `v1.3.1`) → v1.4.0 driver install and runner updates (done, `v1.4.0`) → v1.4.1 remove only the current card's driver (in progress).
 
 ## Git workflow
 
@@ -208,8 +208,7 @@ warning breaks the build.
 - **Driver install** (v1.4.0; Core `Drivers/`, App `MainForm.Driver.cs`, `driver` config: `dduPath`, `cacheFolder`,
   `installInSafeMode`): on demand from the Driver tab, never a job step. `DisplayAdapters` reads WMI `Win32_VideoController`
   (after DDU a card is "Microsoft Basic Display Adapter" with its PCI ID kept; `Card` skips GPU-Z's integrated names),
-  the display class's registry keys for installed vendors (`ProviderName`, cards gone included) and Winlogon's
-  `AutoAdminLogon` (Autologon; the password is never read). `NvidiaDriverLookup` asks by device ID first
+  and Winlogon's `AutoAdminLogon` (Autologon; the password is never read). `NvidiaDriverLookup` asks by device ID first
   (`LatestForDeviceAsync`: `gfwsl.geforce.com/…GFEClientContent_NG.getDispDrvrByDevid/<json>`, `dIDa` `1D01_10DE`, `osC`/`osB`
   10.0/19045 with `dch` 1 then 0, then 6.2/9200; 404 = none; checked 2026-12-26), since without a driver Windows and GPU-Z
   only say "Microsoft Basic Display Adapter" (`GpuZCard.HasNoDriver`: never fills the Model or labels Afterburner; the dump's
@@ -232,8 +231,9 @@ warning breaks the build.
   finds the newest package listing a card's hardware ID, remembers lookups (`Latest`) for Start's warning, and deletes a
   package only once a newer one of the same vendor lists all its IDs. Install: package before any restart (Safe Mode has
   no network) → `DriverInstallState` (`driver-install.json` in the data folder) + `ResumeTask` (schtasks ONLOGON, HIGHEST,
-  /IT, `--driver-resume`) → `Ddu` (`-Silent -NoSafeModeMsg -PreventWinUpdate -CleanNvidia/-CleanAmd`, names from DDU's
-  `AppLaunchOptions.vb`; always exits 0; log in `DDU Logs` next to it) → `WindowsBoot.RestartAsync` (shutdown /r /t 10).
+  /IT, `--driver-resume`) → `Ddu` (`-Silent -NoSafeModeMsg -PreventWinUpdate -CleanNvidia` or `-CleanAmd`, names from DDU's
+  `AppLaunchOptions.vb`; one vendor only, the current card's by its hardware ID (`DriverInstallState.CleanVendor`), since
+  v1.4.1: another vendor's installed driver stays; always exits 0; log in `DDU Logs` next to it) → `WindowsBoot.RestartAsync` (shutdown /r /t 10).
   Before DDU `WindowsDriverUpdates.Block` sets `SearchOrderConfig` 0 and the policy `ExcludeWUDriversInQualityUpdate` 1:
   DDU's own flag sets only the first, after its cleaning and rescan (`FrmMain_ContentRendered`), and Windows Update's
   scans ignore it. After an NVIDIA install `pnputil /add-driver` stages the package's `.inf` for any board
@@ -389,7 +389,7 @@ flicker every 2 s during Heaven. Checked on this PC: Dimmer doesn't re-show them
 
 ## Releases
 
-One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels, `v1.2.0` = sound alerts, `v1.3.0` = Steam game benchmark), plus a patch release for a
+One GitHub release per milestone (`v0.1.0` = M1, `v0.2.0` = M2, `v0.3.0` = M3, `v1.0.0` = M4, `v1.1.0` = Afterburner OSD labels, `v1.2.0` = sound alerts, `v1.3.0` = Steam game benchmark, `v1.4.0` = driver install and runner updates), plus a patch release for a
 fix the bench needs before the next milestone (`v0.3.1`: tag on the fix branch's last commit), following the user-level
 `github-release` skill: tag on the milestone branch's last commit before it merges into `develop` (never the merge
 commit), release title = the tag, changelog in headed sections. The asset is a portable zip
