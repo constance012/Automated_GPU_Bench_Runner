@@ -35,7 +35,8 @@ client's folder backup uploads them.
 | v1.2.0 | Sound alerts: synthesized sounds for the end of a job, temperature warnings and watchdog aborts, loud enough to hear across the room, release `v1.2.0` | done (`v1.2.0`) |
 | v1.3.0 | Steam game benchmark: start Tomb Raider (2013), Rise or Shadow of the Tomb Raider straight into the game with a graphics preset, then file the Afterburner screenshot of its benchmark, release `v1.3.0` | done (`v1.3.0`) |
 | v1.3.1 | Quality of life: GPU usage and fan, Lookup, cooler condition, job logs, rerun a failed step, step sets, a card check at Start, faster checks and startup | done (`v1.3.1`) |
-| v1.4.0 | Driver install: the newest driver for the card (NVIDIA downloaded, AMD added by hand) from a local cache, DDU, restart, silent install; the runner updates itself from its GitHub releases | in progress |
+| v1.4.0 | Driver install: the newest driver for the card (NVIDIA downloaded, AMD added by hand) from a local cache, DDU, restart, silent install; the runner updates itself from its GitHub releases, release `v1.4.0` | done (`v1.4.0`) |
+| v1.4.1 | Driver install and uninstall remove only the driver of the current card's vendor; the other vendor's stays | in progress |
 
 ## Layout
 
@@ -153,11 +154,13 @@ The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on 
 - **Card** shows the card's installed driver and the newest one known for it; **Check for newer** asks NVIDIA's own
   driver lookup (NVIDIA cards) by the card's device ID, so it also works while the card has no driver and Windows calls
   it "Microsoft Basic Display Adapter". Start warns in the console when the installed driver is older.
-- **Install driver** gets the newest package for the card, removes the installed driver with
+- **Install driver** gets the newest package for the card, removes the card's old driver with
   [DDU](https://www.wagnardsoft.com/) (its path on the tab), restarts Windows and installs the package silently. The
   runner carries on by itself after the restart: a scheduled task starts it at sign-in, with administrator rights and no
   UAC prompt. With **Install in Safe Mode** ticked, DDU runs in Safe Mode (one more restart). Sign in after the restart,
   or let Microsoft's Autologon do it; the tab says whether auto sign-in is on. The runner never handles the password.
+- DDU removes only the driver of the current card's vendor: with an AMD card in the bench an installed NVIDIA driver
+  stays, and the other way round. This goes for uninstalling too.
 - NVIDIA's driver is downloaded: the newest WHQL driver NVIDIA offers for the card (Game Ready for GeForce, NVIDIA's
   driver for professional cards for Quadro), else the newest for Windows 10 64-bit, else for Windows 8 64-bit (the
   GeForce 6 and 7 series' 309.08, installed in Windows 8 compatibility mode).
@@ -179,7 +182,7 @@ The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on 
   Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' SearchOrderConfig 1
   Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' ExcludeWUDriversInQualityUpdate
   ```
-- **Uninstall driver and restart** removes the driver with DDU and restarts without installing one;
+- **Uninstall driver and restart** removes the card's driver with DDU and restarts without installing one;
   **Restart in Safe Mode** restarts into Safe Mode with the runner started there (only the Driver tab works in Safe
   Mode), where the button restarts normally.
 
