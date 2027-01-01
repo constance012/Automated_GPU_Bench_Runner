@@ -628,11 +628,21 @@ public sealed class DriverTests : IDisposable
 
     // ---------------------------------------------------------------- DDU, restarts, the installer
 
-    [Fact]
-    public void DDU_runs_silently_without_its_safe_mode_prompt_and_cleans_each_vendor_once() =>
-        Assert.Equal(
-            ["-Silent", "-NoSafeModeMsg", "-PreventWinUpdate", "-CleanNvidia", "-CleanAmd"],
-            Ddu.Arguments([DriverVendor.Amd, DriverVendor.Nvidia, DriverVendor.Amd]));
+    [Theory]
+    [InlineData(DriverVendor.Nvidia, "-CleanNvidia")]
+    [InlineData(DriverVendor.Amd, "-CleanAmd")]
+    public void DDU_runs_silently_without_its_safe_mode_prompt_and_cleans_one_vendor_only(DriverVendor vendor, string clean) =>
+        Assert.Equal(["-Silent", "-NoSafeModeMsg", "-PreventWinUpdate", clean], Ddu.Arguments(vendor));
+
+    [Theory]
+    [InlineData(Gtx1080Ti, DriverVendor.Nvidia)]
+    [InlineData(@"PCI\VEN_1002&DEV_67DF", DriverVendor.Amd)]
+    public void An_install_cleans_the_driver_of_the_cards_own_vendor_also_after_the_safe_mode_restart(string hardwareId, DriverVendor vendor)
+    {
+        new DriverInstallState { Phase = DriverInstallPhase.CleanInSafeMode, PackageId = "p", HardwareId = hardwareId, CardName = "card" }.Save(_dir);
+
+        Assert.Equal(vendor, DriverInstallState.Load(_dir)?.CleanVendor);
+    }
 
     [Fact]
     public void Windows_is_kept_from_fetching_drivers_both_ways_and_only_the_first_time_is_a_change()
@@ -676,15 +686,6 @@ public sealed class DriverTests : IDisposable
         Assert.Equal(["-install"], DriverInstaller.InstallerArguments(DriverVendor.Amd));
     }
 
-    [Theory]
-    [InlineData("NVIDIA", DriverVendor.Nvidia)]
-    [InlineData("Advanced Micro Devices, Inc.", DriverVendor.Amd)]
-    [InlineData("ATI Technologies Inc.", DriverVendor.Amd)]
-    [InlineData("Intel Corporation", null)]
-    [InlineData("Microsoft", null)]
-    public void An_installed_drivers_provider_names_its_vendor(string provider, DriverVendor? vendor) =>
-        Assert.Equal(vendor, DisplayAdapters.VendorOfProvider(provider));
-
     [Fact]
     public void A_card_on_windows_basic_driver_shows_no_driver_version()
     {
@@ -718,14 +719,12 @@ public sealed class DriverTests : IDisposable
             PackageId = @"nvidia\582.78",
             HardwareId = Gtx1080Ti,
             CardName = "NVIDIA GeForce GTX 1080 Ti",
-            CleanVendors = [DriverVendor.Amd, DriverVendor.Nvidia],
             StartedUtc = new DateTime(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc),
         };
 
         state.Save(_dir);
 
-        Assert.Equal(state with { CleanVendors = state.CleanVendors }, DriverInstallState.Load(_dir) is { } loaded ? loaded with { CleanVendors = state.CleanVendors } : null);
-        Assert.Equal(state.CleanVendors, DriverInstallState.Load(_dir)?.CleanVendors);
+        Assert.Equal(state, DriverInstallState.Load(_dir));
         DriverInstallState.Delete(_dir);
         Assert.Null(DriverInstallState.Load(_dir));
     }

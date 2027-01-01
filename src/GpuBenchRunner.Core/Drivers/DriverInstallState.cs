@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GpuBenchRunner.Core.Config;
 
 namespace GpuBenchRunner.Core.Drivers;
@@ -30,8 +31,9 @@ public sealed record DriverInstallState
 
     public required string CardName { get; init; }
 
-    /// <summary>The vendors DDU cleans: the installed driver's and the new card's.</summary>
-    public IReadOnlyList<DriverVendor> CleanVendors { get; init; } = [];
+    /// <summary>The vendor whose driver DDU removes: the card's own, never another vendor's.</summary>
+    [JsonIgnore]
+    public DriverVendor? CleanVendor => HardwareIds.VendorOf(HardwareId);
 
     public DateTime StartedUtc { get; init; }
 
