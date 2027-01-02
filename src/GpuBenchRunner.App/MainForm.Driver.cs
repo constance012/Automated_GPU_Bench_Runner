@@ -197,7 +197,10 @@ internal sealed partial class MainForm
         try
         {
             var adapters = await Task.Run(DisplayAdapters.Read);
+            var hadDriver = _adapter is { OnBasicDriver: false };
             _adapter = DisplayAdapters.Card(adapters, _integratedGpuNames);
+            if (!hadDriver && _adapter is { OnBasicDriver: false })
+                _temperatureSource?.FindGpusAgain(); // a card whose driver came after the start has no temperature yet
         }
         catch (Exception ex) when (ex is System.Management.ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
         {
