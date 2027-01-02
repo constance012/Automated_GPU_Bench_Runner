@@ -234,6 +234,10 @@ warning breaks the build.
   /IT, `--driver-resume`) → `Ddu` (`-Silent -NoSafeModeMsg -PreventWinUpdate -CleanNvidia` or `-CleanAmd`, names from DDU's
   `AppLaunchOptions.vb`; one vendor only, the current card's by its hardware ID (`DriverInstallState.CleanVendor`), since
   v1.4.1: another vendor's installed driver stays; always exits 0; log in `DDU Logs` next to it) → `WindowsBoot.RestartAsync` (shutdown /r /t 10).
+  `InstalledDrivers.ToRemoveFor` (v1.4.1) decides first whether there is anything to remove: a card on the basic driver
+  with no display `oem*.inf` of its vendor in `C:\Windows\INF` skips DDU, Safe Mode and the restart and installs right away
+  (`InstallWithoutDduAsync`, no state file). LibreHardwareMonitor lists GPUs only when it opens, and none without a driver,
+  so `RefreshDriverCardAsync` has it look again (`FindGpusAgain`) once the card gets one, else the watchdog stays blind.
   Before DDU `WindowsDriverUpdates.Block` sets `SearchOrderConfig` 0 and the policy `ExcludeWUDriversInQualityUpdate` 1:
   DDU's own flag sets only the first, after its cleaning and rescan (`FrmMain_ContentRendered`), and Windows Update's
   scans ignore it. After an NVIDIA install `pnputil /add-driver` stages the package's `.inf` for any board
