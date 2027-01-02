@@ -644,6 +644,45 @@ public sealed class DriverTests : IDisposable
         Assert.Equal(vendor, DriverInstallState.Load(_dir)?.CleanVendor);
     }
 
+    private const string Rx580 = @"PCI\VEN_1002&DEV_67DF&SUBSYS_E3661DA2&REV_E7\4&1";
+
+    private static DisplayAdapter WithoutDriver(string pnpId) => new("Microsoft Basic Display Adapter", pnpId, "10.0.19041.3636");
+
+    [Fact]
+    public void A_card_without_a_driver_needs_no_DDU_when_its_vendor_has_none_installed()
+    {
+        // Only AMD's display driver, an NVIDIA driver that isn't a display one, and a .inf that comes with Windows.
+        File.WriteAllText(Path.Combine(_dir, "oem3.inf"), AmdGcnInf);
+        File.WriteAllText(Path.Combine(_dir, "oem4.inf"), "[Version]\nClass=MEDIA\nDriverVer=01/01/2026,1.4.5.6\nPCI\\VEN_10DE&DEV_10F0\n");
+        File.WriteAllText(Path.Combine(_dir, "display.inf"), NvidiaInf);
+
+        Assert.False(InstalledDrivers.ToRemoveFor(WithoutDriver(Gtx1080Ti), _dir));
+        Assert.True(InstalledDrivers.ToRemoveFor(WithoutDriver(Rx580), _dir));
+    }
+
+    [Fact]
+    public void A_card_without_a_driver_still_needs_DDU_when_another_cards_driver_of_its_vendor_is_installed()
+    {
+        File.WriteAllText(Path.Combine(_dir, "oem12.inf"), NvidiaInf);
+
+        Assert.True(InstalledDrivers.ToRemoveFor(WithoutDriver(@"PCI\VEN_10DE&DEV_0290"), _dir)); // not in the .inf: a swap
+        Assert.False(InstalledDrivers.ToRemoveFor(WithoutDriver(Rx580), _dir));
+    }
+
+    [Fact]
+    public void A_card_on_its_vendors_driver_needs_DDU() =>
+        Assert.True(InstalledDrivers.ToRemoveFor(new DisplayAdapter("NVIDIA GeForce GTX 1080 Ti", Gtx1080Ti, "32.0.15.8278"), _dir));
+
+    [Fact]
+    public void A_driver_file_that_cannot_be_read_counts_as_installed()
+    {
+        var path = Path.Combine(_dir, "oem5.inf");
+        File.WriteAllText(path, AmdGcnInf);
+        using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
+        Assert.True(InstalledDrivers.ToRemoveFor(WithoutDriver(Gtx1080Ti), _dir));
+    }
+
     [Fact]
     public void Windows_is_kept_from_fetching_drivers_both_ways_and_only_the_first_time_is_a_change()
     {
