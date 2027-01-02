@@ -161,6 +161,9 @@ The **Driver** tab (v1.4.0) puts the newest driver on the card in the bench, on 
   or let Microsoft's Autologon do it; the tab says whether auto sign-in is on. The runner never handles the password.
 - DDU removes only the driver of the current card's vendor: with an AMD card in the bench an installed NVIDIA driver
   stays, and the other way round. This goes for uninstalling too.
+- With nothing to remove (a card without a driver, or one you uninstalled first), **Install driver** skips DDU and the
+  restart and installs right away, also with **Install in Safe Mode** ticked. DDU still runs when Windows holds a driver
+  of the same vendor for another card, as after swapping to a card the old driver doesn't support.
 - NVIDIA's driver is downloaded: the newest WHQL driver NVIDIA offers for the card (Game Ready for GeForce, NVIDIA's
   driver for professional cards for Quadro), else the newest for Windows 10 64-bit, else for Windows 8 64-bit (the
   GeForce 6 and 7 series' 309.08, installed in Windows 8 compatibility mode).
