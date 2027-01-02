@@ -129,10 +129,10 @@ internal sealed partial class MainForm
         _driverSafeRestart.Click += async (_, _) => await RestartSafeModeAsync();
 
         _toolTip.SetToolTip(_driverCheck, "Ask NVIDIA's driver lookup for the newest driver for this card (NVIDIA cards only)");
-        _toolTip.SetToolTip(_driverInstall, "Get the newest driver for this card, remove the old one with DDU, restart Windows and install it; the runner carries on after the restart");
-        _toolTip.SetToolTip(_driverSafeMode, "Run DDU in Safe Mode: one more restart (into Safe Mode, then back to normal Windows)");
+        _toolTip.SetToolTip(_driverInstall, "Get the newest driver for this card, remove its old one with DDU (another vendor's driver stays), restart Windows and install it; the runner carries on after the restart. With no old driver to remove it installs right away");
+        _toolTip.SetToolTip(_driverSafeMode, "Run DDU in Safe Mode: one more restart (into Safe Mode, then back to normal Windows). Not used when there is no old driver to remove");
         _toolTip.SetToolTip(_driverAdd, "Add a driver you downloaded: its installer (.exe or .zip), or the folder it unpacked itself to (AMD's go to C:\\AMD)");
-        _toolTip.SetToolTip(_driverUninstall, "Remove the installed NVIDIA or AMD driver with DDU and restart; nothing is installed after");
+        _toolTip.SetToolTip(_driverUninstall, "Remove this card's driver with DDU and restart (another vendor's driver stays); nothing is installed after");
         _toolTip.SetToolTip(_driverCacheOpen, "Open the driver cache folder");
         UpdateDriverControls();
         ShowDriverCache();
@@ -167,7 +167,7 @@ internal sealed partial class MainForm
         var safeMode = WindowsBoot.InSafeMode;
         _dduStatus.Text = string.IsNullOrWhiteSpace(_dduPath.Text) ? "Choose DDU to install or uninstall drivers." : ddu ? string.Empty : "DDU not found at this path.";
         _driverInstall.Enabled = idle && ddu && _adapter is not null && !safeMode;
-        _driverUninstall.Enabled = idle && ddu;
+        _driverUninstall.Enabled = idle && ddu && _adapter is not null;
         _driverCheck.Enabled = idle && _adapter?.Vendor == DriverVendor.Nvidia && !safeMode;
         _driverAdd.Enabled = idle;
         _driverSafeRestart.Enabled = idle;
@@ -197,7 +197,10 @@ internal sealed partial class MainForm
         try
         {
             var adapters = await Task.Run(DisplayAdapters.Read);
+            var hadDriver = _adapter is { OnBasicDriver: false };
             _adapter = DisplayAdapters.Card(adapters, _integratedGpuNames);
+            if (!hadDriver && _adapter is { OnBasicDriver: false })
+                _temperatureSource?.FindGpusAgain(); // a card whose driver came after the start has no temperature yet
         }
         catch (Exception ex) when (ex is System.Management.ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
         {
@@ -343,7 +346,17 @@ internal sealed partial class MainForm
 
     private async Task InstallDriverAsync()
     {
-        if (_adapter is not { HardwareId: { } hardwareId } adapter || !File.Exists(_config.Driver.DduPath))
+        if (!File.Exists(_config.Driver.DduPath))
+            return;
+
+        // Read again: the driver may have been uninstalled since the card was last read.
+        _driverBusy = true;
+        UpdateDriverControls();
+        await RefreshDriverCardAsync();
+        var removeOld = _adapter is not { } current || await Task.Run(() => InstalledDrivers.ToRemoveFor(current));
+        _driverBusy = false;
+        UpdateDriverControls();
+        if (_adapter is not { HardwareId: { } hardwareId, Vendor: { } vendor } adapter)
             return;
 
         var package = await PackageForCardAsync(hardwareId);
@@ -351,20 +364,29 @@ internal sealed partial class MainForm
             return;
 
         var safeMode = _config.Driver.InstallInSafeMode;
-        var vendors = DisplayAdapters.InstalledDriverVendors().Append(package.Vendor).Distinct().Order().ToList();
         var nl = Environment.NewLine;
-        var installedText = adapter.OnBasicDriver ? "no driver installed" : $"driver {adapter.DisplayDriverVersion} installed";
+        var installedText = !adapter.OnBasicDriver ? $"driver {adapter.DisplayDriverVersion} installed"
+            : removeOld ? $"no driver installed, but Windows still has another card's {VendorName(vendor)} driver"
+            : "no driver installed";
+        var steps = removeOld
+            ? $"DDU removes the {VendorName(vendor)} driver only ({OtherVendorName(vendor)}'s stays if installed), " +
+              (safeMode
+                  ? "in Safe Mode: Windows restarts into Safe Mode, runs DDU, restarts normally and installs the driver (two restarts)."
+                  : "then Windows restarts and installs the driver (one restart).") +
+              $"{nl}{nl}Save your work in other programs first. {(DisplayAdapters.AutoSignInOn() ? "Windows signs in by itself after the restart." : "Sign in after the restart; the runner carries on.")}"
+            : $"There is no {VendorName(vendor)} driver to remove, so DDU and the restart are skipped: the driver installs right away (a few minutes; the screen may flicker).";
         var answer = MessageBox.Show(this,
-            $"Install {package.Describe()} for {DriverCardName()} ({installedText})?{nl}{nl}" +
-            $"DDU removes the installed {string.Join(" and ", vendors.Select(VendorName))} driver{(vendors.Count > 1 ? "s" : string.Empty)}, " +
-            (safeMode
-                ? "in Safe Mode: Windows restarts into Safe Mode, runs DDU, restarts normally and installs the driver (two restarts)."
-                : "then Windows restarts and installs the driver (one restart).") +
-            $"{nl}{nl}Save your work in other programs first. {(DisplayAdapters.AutoSignInOn() ? "Windows signs in by itself after the restart." : "Sign in after the restart; the runner carries on.")}",
+            $"Install {package.Describe()} for {DriverCardName()} ({installedText})?{nl}{nl}{steps}",
             "GpuBenchRunner: install driver", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes)
         {
             _console.Write(ConsoleLevel.Info, "driver", "Driver install not started.");
+            return;
+        }
+
+        if (!removeOld)
+        {
+            await InstallWithoutDduAsync(package, hardwareId, vendor);
             return;
         }
 
@@ -379,7 +401,6 @@ internal sealed partial class MainForm
                 PackageId = package.Id,
                 HardwareId = hardwareId,
                 CardName = DriverCardName(),
-                CleanVendors = vendors,
                 StartedUtc = DateTime.UtcNow,
             };
             state.Save(_userDir);
@@ -394,7 +415,7 @@ internal sealed partial class MainForm
                 return;
             }
 
-            await RunDduAsync(vendors);
+            await RunDduAsync(vendor);
             _console.Write(ConsoleLevel.Info, "driver", $"Restarting Windows in 10 seconds; {package.Describe()} installs after the restart.");
             await WindowsBoot.RestartAsync($"GpuBenchRunner: restarting to install {package.Describe()}.", _appClosing.Token);
         }
@@ -412,14 +433,60 @@ internal sealed partial class MainForm
         }
     }
 
-    private async Task RunDduAsync(IReadOnlyCollection<DriverVendor> vendors)
+    /// <summary>
+    /// With no old driver to remove: installs right away, without DDU or a restart. Nothing is saved for a later start;
+    /// when it is interrupted, Install driver finds whatever it left behind and runs DDU.
+    /// </summary>
+    private async Task InstallWithoutDduAsync(DriverPackage package, string hardwareId, DriverVendor vendor)
     {
-        // Before DDU: its cleaning ends with Windows looking for devices again, which would fetch a driver at once.
+        _driverBusy = true;
+        UpdateDriverControls();
+        RefreshTargets();
+        try
+        {
+            _console.Write(ConsoleLevel.Info, "driver", $"No {VendorName(vendor)} driver to remove: DDU and the restart are skipped.");
+            BlockWindowsDriverUpdates();
+            await InstallPackageAsync(Drivers(), package, hardwareId, DriverCardName());
+        }
+        catch (Exception ex) when (ex is DriverPackageException or IOException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception or System.Management.ManagementException)
+        {
+            _console.Write(ConsoleLevel.Error, "driver", $"Driver install failed: {ex.Message}");
+            _alerts.Play(AlertSound.JobFailed);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // app closing
+        }
+
+        _driverBusy = false;
+        await RefreshDriverCardAsync();
+        RefreshTargets();
+
+        // GPU-Z can name the card now, as at the start after a restart.
+        if (File.Exists(_config.GetStep("gpuz")?.ExePath))
+            await DetectCardAsync(fillModel: string.IsNullOrWhiteSpace(_model.Text));
+    }
+
+    /// <summary>Installs the package for the card and reports it, after a restart or right away.</summary>
+    private async Task InstallPackageAsync(DriverCache cache, DriverPackage package, string hardwareId, string cardName)
+    {
+        var version = await DriverInstaller.InstallAsync(cache, package, hardwareId, LogDriver, _appClosing.Token);
+        _console.Write(ConsoleLevel.Success, "driver", $"{cardName} now runs driver {version}.");
+        _alerts.Play(AlertSound.SheetWritten);
+    }
+
+    private void BlockWindowsDriverUpdates()
+    {
         if (WindowsDriverUpdates.Block())
             _console.Write(ConsoleLevel.Info, "driver", "Windows no longer installs drivers from Windows Update by itself (for any device; the README says how to undo it).");
+    }
+
+    private async Task RunDduAsync(DriverVendor vendor)
+    {
+        BlockWindowsDriverUpdates(); // before DDU: its cleaning ends with Windows looking for devices again, which would fetch a driver at once
         _console.Write(ConsoleLevel.Info, "driver",
-            $"DDU is removing the {string.Join(" and ", vendors.Select(VendorName))} driver{(vendors.Count > 1 ? "s" : string.Empty)} (a minute or two; the screen may flicker).");
-        await Ddu.RunAsync(_config.Driver.DduPath, vendors, _appClosing.Token);
+            $"DDU is removing the {VendorName(vendor)} driver (a minute or two; the screen may flicker).");
+        await Ddu.RunAsync(_config.Driver.DduPath, vendor, _appClosing.Token);
         _console.Write(ConsoleLevel.Success, "driver", $"DDU finished (its log: {Ddu.LogFolder(_config.Driver.DduPath)}).");
     }
 
@@ -461,7 +528,7 @@ internal sealed partial class MainForm
             {
                 if (!inSafeMode)
                     _console.Write(ConsoleLevel.Warning, "driver", "Windows did not start in Safe Mode; DDU runs in normal Windows instead.");
-                await RunDduAsync(state.CleanVendors);
+                await RunDduAsync(state.CleanVendor ?? throw new DriverPackageException($"{state.HardwareId} is no NVIDIA or AMD card."));
                 (state with { Phase = DriverInstallPhase.Install }).Save(_userDir);
                 _console.Write(ConsoleLevel.Info, "driver", "Restarting normally in 10 seconds; the driver installs after the restart.");
                 await WindowsBoot.RestartAsync("GpuBenchRunner: restarting normally to install the driver.", _appClosing.Token);
@@ -480,9 +547,7 @@ internal sealed partial class MainForm
             var package = cache.Packages.FirstOrDefault(p => p.Id.Equals(state.PackageId, StringComparison.OrdinalIgnoreCase))
                           ?? throw new DriverPackageException($"The package {state.PackageId} is no longer in the driver cache ({cache.Folder}).");
             await Task.Delay(TimeSpan.FromSeconds(5), _appClosing.Token); // let Windows finish bringing the card up on its basic driver
-            var version = await DriverInstaller.InstallAsync(cache, package, state.HardwareId, LogDriver, _appClosing.Token);
-            _console.Write(ConsoleLevel.Success, "driver", $"{state.CardName} now runs driver {version}.");
-            _alerts.Play(AlertSound.SheetWritten);
+            await InstallPackageAsync(cache, package, state.HardwareId, state.CardName);
             await EndDriverInstallAsync();
         }
         catch (Exception ex) when (ex is DriverPackageException or IOException or UnauthorizedAccessException or TimeoutException or System.ComponentModel.Win32Exception or System.Management.ManagementException)
@@ -591,17 +656,11 @@ internal sealed partial class MainForm
 
     private async Task UninstallDriverAsync()
     {
-        var vendors = DisplayAdapters.InstalledDriverVendors().ToList();
-        if (_adapter?.Vendor is { } cardVendor && !vendors.Contains(cardVendor))
-            vendors.Add(cardVendor);
-        if (vendors.Count == 0)
-        {
-            _console.Write(ConsoleLevel.Info, "driver", "No NVIDIA or AMD driver is installed.");
+        if (_adapter?.Vendor is not { } vendor)
             return;
-        }
 
         var answer = MessageBox.Show(this,
-            $"Remove the {string.Join(" and ", vendors.Select(VendorName))} driver{(vendors.Count > 1 ? "s" : string.Empty)} with DDU and restart Windows?{Environment.NewLine}{Environment.NewLine}" +
+            $"Remove the {VendorName(vendor)} driver of {DriverCardName()} with DDU and restart Windows? {OtherVendorName(vendor)}'s driver stays if installed.{Environment.NewLine}{Environment.NewLine}" +
             "Nothing is installed afterwards: the card runs on Windows' basic display driver until you press Install driver. Save your work in other programs first.",
             "GpuBenchRunner: uninstall driver", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes)
@@ -612,7 +671,7 @@ internal sealed partial class MainForm
         RefreshTargets();
         try
         {
-            await RunDduAsync(vendors);
+            await RunDduAsync(vendor);
             _console.Write(ConsoleLevel.Info, "driver", "Restarting Windows in 10 seconds.");
             await WindowsBoot.RestartAsync("GpuBenchRunner: restarting after removing the driver.", _appClosing.Token);
         }
@@ -708,6 +767,8 @@ internal sealed partial class MainForm
     }
 
     private static string VendorName(DriverVendor vendor) => vendor == DriverVendor.Nvidia ? "NVIDIA" : "AMD";
+
+    private static string OtherVendorName(DriverVendor vendor) => vendor == DriverVendor.Nvidia ? "AMD" : "NVIDIA";
 
     private static string RunnerExe => Environment.ProcessPath ?? Application.ExecutablePath;
 }

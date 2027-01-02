@@ -18,12 +18,10 @@ public sealed record DisplayAdapter(string Name, string PnpDeviceId, string? Dri
 }
 
 /// <summary>
-/// Windows' display adapters (WMI), which display drivers are installed (the display class's registry keys, also for
-/// cards no longer in the PC) and whether Windows signs in by itself.
+/// Windows' display adapters (WMI) and whether Windows signs in by itself.
 /// </summary>
 public static class DisplayAdapters
 {
-    private const string DisplayClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
     private const string WinlogonKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
 
     public static IReadOnlyList<DisplayAdapter> Read()
@@ -41,39 +39,6 @@ public static class DisplayAdapters
     /// </summary>
     public static DisplayAdapter? Card(IReadOnlyList<DisplayAdapter> adapters, IReadOnlyCollection<string> integratedNames) =>
         adapters.FirstOrDefault(a => a.Vendor is not null && !integratedNames.Any(n => a.Name.Equals(n, StringComparison.OrdinalIgnoreCase)));
-
-    /// <summary>The vendors whose display drivers Windows has installed, read from the display class (cards gone included).</summary>
-    public static IReadOnlyList<DriverVendor> InstalledDriverVendors()
-    {
-        using var key = Registry.LocalMachine.OpenSubKey(DisplayClassKey);
-        if (key is null)
-            return [];
-        var vendors = new HashSet<DriverVendor>();
-        foreach (var name in key.GetSubKeyNames().Where(n => n.All(char.IsDigit)))
-        {
-            try
-            {
-                using var sub = key.OpenSubKey(name);
-                if (VendorOfProvider(sub?.GetValue("ProviderName") as string) is { } vendor)
-                    vendors.Add(vendor);
-            }
-            catch (System.Security.SecurityException)
-            {
-                // A key we may not read (Properties); skip it.
-            }
-        }
-
-        return [.. vendors.Order()];
-    }
-
-    /// <summary>"NVIDIA", "Advanced Micro Devices, Inc.", "ATI Technologies Inc." → the vendor; Intel and Microsoft → null.</summary>
-    internal static DriverVendor? VendorOfProvider(string? provider) =>
-        provider is null ? null
-        : provider.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ? DriverVendor.Nvidia
-        : provider.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase) ||
-          provider.StartsWith("ATI", StringComparison.OrdinalIgnoreCase) ||
-          provider.StartsWith("AMD", StringComparison.OrdinalIgnoreCase) ? DriverVendor.Amd
-        : null;
 
     /// <summary>Whether Windows signs in by itself (Autologon sets <c>AutoAdminLogon</c> to 1); the password is never read.</summary>
     public static bool AutoSignInOn()

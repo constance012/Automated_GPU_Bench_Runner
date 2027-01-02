@@ -10,9 +10,10 @@ namespace GpuBenchRunner.App.Hardware;
 /// </summary>
 internal sealed class LibreHardwareMonitorSource : ITemperatureSource
 {
-    private readonly Computer _computer = new() { IsGpuEnabled = true };
+    private Computer _computer = NewComputer();
     private readonly object _lock = new();
     private bool _opened;
+    private volatile bool _findAgain;
     private volatile IReadOnlyCollection<string> _integratedNames = [];
 
     /// <summary>Integrated GPUs from the GPU-Z dump, e.g. "Intel(R) UHD Graphics 730"; these are not watched.</summary>
@@ -22,10 +23,25 @@ internal sealed class LibreHardwareMonitorSource : ITemperatureSource
         set => _integratedNames = value.ToArray();
     }
 
+    /// <summary>
+    /// Looks for the GPUs again at the next reading. LibreHardwareMonitor only looks when it opens, and finds no card
+    /// without its driver, so the watchdog would miss one whose driver was installed since.
+    /// </summary>
+    public void FindGpusAgain() => _findAgain = true;
+
     public IReadOnlyList<GpuReading> Read()
     {
         lock (_lock)
         {
+            if (_findAgain)
+            {
+                _findAgain = false;
+                if (_opened)
+                    _computer.Close();
+                _opened = false;
+                _computer = NewComputer();
+            }
+
             if (!_opened)
             {
                 _computer.Open();
@@ -62,6 +78,8 @@ internal sealed class LibreHardwareMonitorSource : ITemperatureSource
             _opened = false;
         }
     }
+
+    private static Computer NewComputer() => new() { IsGpuEnabled = true };
 
     private static float? CoreTemperature(IHardware gpu)
     {
